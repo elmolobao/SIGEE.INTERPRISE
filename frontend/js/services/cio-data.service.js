@@ -34,7 +34,7 @@
       const fim=inicio+pageSize-1;
       const campos = nome==='processos'
         ? 'id,codigo_sigee,codigo,aluno_nome,aluno,escola_nome,escola,nte,nte_nome,nte_id,territorio,etapa_atual,etapa,fase_atual,tecnico_atribuido,tecnico_atribuido_nome,tecnico_responsavel,tecnico_responsavel_nome,responsavel_etapa,responsavel_etapa_nome,analista,analista_nome,digitador,digitador_nome,conferente,conferente_nome,responsavel,responsavel_nome,responsavel_assinatura,responsavel_assinatura_nome,usuario_lancamento,usuario_lancamento_nome,usuario_criacao,usuario_criacao_nome,criado_por,criado_por_nome,nome_solicitante,solicitante_nome,data_solicitacao,data_etapa_atual,data_etapa,prazo_etapa,prazo_fim,prazo_inicio,created_at,updated_at,finalizado_em,deferido_em,retirado_em,prioridade,ativo'
-        : (nome==='usuarios_sigee' ? 'id,nome,email,perfil,role,tipo,nte,nte_nome,nte_id,nte_vinculado,grupo,ativo' : '*');
+        : (nome==='usuarios_sigee' ? 'id,nome,email,perfil,nte_id,nte,ativo,Ativo' : '*');
       let q=c.from(nome).select(campos);
       if(nome==='processos'&&global.SIGEE_ESCOPO?.aplicarQueryProcessos) q=global.SIGEE_ESCOPO.aplicarQueryProcessos(q,usuario);
       const {data,error}=await q.range(inicio,fim);
