@@ -1132,7 +1132,7 @@
         if (c) {
             try {
                 let q = c.from((window.SIGEE_SUPABASE_TABELAS && window.SIGEE_SUPABASE_TABELAS.usuarios) || 'usuarios_sigee')
-                    .select('id,nome,nome_completo,email,perfil,ativo,nte,nte_id')
+                    .select('id,nome,email,perfil,nte_id,nte,ativo,Ativo')
                     .limit(300);
                 if (nteNumero) q = q.eq('nte_id', nteNumero);
                 const { data, error } = await q;
