@@ -166,7 +166,7 @@
     const [ntes, escolas, usuarios] = await Promise.all([
       buscarTabelaPaginada('ntes_sigee', '*'),
       buscarTabelaPaginada('escolas_sigee', 'id,cod_mec,nome_escola,nte_id,municipio,ativo'),
-      buscarTabelaPaginada('usuarios_sigee', '*')
+      buscarTabelaPaginada('usuarios_sigee', 'id,nome,email,perfil,nte_id,nte,ativo,Ativo')
     ]);
     ntesMestres = ntes;
     const mapaNte = new Map();
