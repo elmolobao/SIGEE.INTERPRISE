@@ -412,13 +412,13 @@ Arquivo gerado a partir do index.html estável. Nesta fase inicial, o código fo
                         .from(SIGEE_SUPABASE_TABELAS.usuarios)
                         .update(payload)
                         .eq('id', idNumerico)
-                        .select('*')
+                        .select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id')
                         .maybeSingle();
                 }
                 return await client
                     .from(SIGEE_SUPABASE_TABELAS.usuarios)
                     .insert(payload)
-                    .select('*')
+                    .select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id')
                     .maybeSingle();
             };
 
@@ -743,7 +743,7 @@ Arquivo gerado a partir do index.html estável. Nesta fase inicial, o código fo
             const tamanhoPagina = Math.min(1000, teto);
             while (inicio < teto) {
                 const fim = Math.min(inicio + tamanhoPagina - 1, teto - 1);
-                let query = client.from(nomeTabela).select(selectCampos);
+                let query = client.from(nomeTabela).select(nomeTabela === 'usuarios_sigee' && selectCampos === '*' ? 'id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id' : selectCampos);
                 if (nomeTabela === SIGEE_SUPABASE_TABELAS.processos || nomeTabela === 'processos') {
                     query = window.SIGEE_ESCOPO?.aplicarQueryProcessos
                         ? window.SIGEE_ESCOPO.aplicarQueryProcessos(query, window.usuarioLogado || usuarioLogado)
@@ -1050,7 +1050,7 @@ Arquivo gerado a partir do index.html estável. Nesta fase inicial, o código fo
             try {
                 const client = obterSupabaseSIGEE();
                 if (!client) return false;
-                const { data, error } = await client.from(SIGEE_SUPABASE_TABELAS.usuarios).select('*').limit(500);
+                const { data, error } = await client.from(SIGEE_SUPABASE_TABELAS.usuarios).select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id').limit(500);
                 if (error) throw error;
                 const convertidos = (data || []).map(usuarioDoSupabaseParaLocalSIGEE).filter(u => u.email && u.nome);
                 if (convertidos.length) usuariosDB = convertidos;
@@ -3574,7 +3574,7 @@ Arquivo gerado a partir do index.html estável. Nesta fase inicial, o código fo
         try {
             const c = typeof obterSupabaseSIGEE === 'function' ? obterSupabaseSIGEE() : null;
             if(c){
-                const {data,error} = await c.from('usuarios_sigee').select('*');
+                const {data,error} = await c.from('usuarios_sigee').select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id');
                 if(error) throw error;
                 (data || []).forEach(adicionar);
             }
@@ -3652,7 +3652,7 @@ Arquivo gerado a partir do index.html estável. Nesta fase inicial, o código fo
             try{
                 const c = typeof obterSupabaseSIGEE === 'function' ? obterSupabaseSIGEE() : null;
                 if(!c) throw new Error('Cliente Supabase indisponível.');
-                const {data,error} = await c.from('usuarios_sigee').select('*').eq('escola_id', id);
+                const {data,error} = await c.from('usuarios_sigee').select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id').eq('escola_id', id);
                 if(error) throw error;
                 (data || []).forEach(adicionar);
             }catch(erro){
@@ -4849,7 +4849,7 @@ Arquivo gerado a partir do index.html estável. Nesta fase inicial, o código fo
       if (nomeTabela === 'solicitacoes_sigee') return [];
       const client = (typeof obterSupabaseSIGEE === 'function') ? obterSupabaseSIGEE() : null;
       if(!client) return [];
-      const {data, error} = await client.from(nomeTabela).select('*').limit(10000);
+      const {data, error} = await client.from(nomeTabela).select(nomeTabela === 'usuarios_sigee' ? 'id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id' : '*').limit(10000);
       if(error) throw error;
       return Array.isArray(data) ? data : [];
     }catch(e){ console.warn('SIGEE V32 SELECT', tabela, e); return []; }
@@ -6445,7 +6445,7 @@ Arquivo gerado a partir do index.html estável. Nesta fase inicial, o código fo
     let out=[], from=0, size=Math.min(1000,cap);
     while(from<cap){
       const to=Math.min(from+size-1,cap-1);
-      const {data,error}=await c.from(table).select('*').range(from,to);
+      const {data,error}=await c.from(table).select(table === 'usuarios_sigee' ? 'id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id' : '*').range(from,to);
       if(error) throw error;
       const lote=data||[];
       out=out.concat(lote);
@@ -8375,7 +8375,7 @@ Arquivo gerado a partir do index.html estável. Nesta fase inicial, o código fo
     // somente quando os respectivos módulos forem abertos.
     try{
       let q = c.from(T.usuarios)
-        .select('id,nome,email,perfil,nte_id,nte,grupo,ativo,status,primeiro_acesso')
+        .select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id')
         .order('nome', { ascending: true })
         .limit(isGlobal(u) ? 300 : 80);
       if(!isGlobal(u)){ const id = nteIdUsuario(u); if(id) q = q.eq('nte_id', id); }
@@ -8583,8 +8583,8 @@ Arquivo gerado a partir do index.html estável. Nesta fase inicial, o código fo
     try{
       const c = client(); if(!c) throw new Error('Supabase indisponível');
       let resp;
-      if(id){ resp = await c.from(T.usuarios).update(payload).eq('id', Number(id)).select('*').maybeSingle(); }
-      else { resp = await c.from(T.usuarios).insert(payload).select('*').maybeSingle(); }
+      if(id){ resp = await c.from(T.usuarios).update(payload).eq('id', Number(id)).select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id').maybeSingle(); }
+      else { resp = await c.from(T.usuarios).insert(payload).select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id').maybeSingle(); }
       if(resp.error) throw resp.error;
       await carregarBaseUsuarioCore();
       if(typeof carregarListaUsuarios === 'function') carregarListaUsuarios();
@@ -9915,7 +9915,7 @@ window.SIGEE_INTEGRIDADE_IDS_VERSION = '1.0.2.006B';
       forcar_troca_senha: payload.forcar_troca_senha,
       pode_editar: payload.pode_editar
     };
-    const { data, error } = await c.from(tabelaUsuarios()).upsert(envio, { onConflict: 'email' }).select().single();
+    const { data, error } = await c.from(tabelaUsuarios()).upsert(envio, { onConflict: 'email' }).select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id').single();
     if (error) throw error;
     return normalizarUsuario(data || payload);
   }
