@@ -32,7 +32,7 @@
     for(let pagina=0; pagina<maxPages; pagina++){
       const inicio=pagina*pageSize;
       const fim=inicio+pageSize-1;
-      let q=c.from(nome).select('*');
+      let q=c.from(nome).select(nome==='usuarios_sigee' ? 'id,nome,email,perfil,nte_id,nte,ativo,Ativo' : '*');
       if(nome==='processos'&&global.SIGEE_ESCOPO?.aplicarQueryProcessos)q=global.SIGEE_ESCOPO.aplicarQueryProcessos(q,usuario);
       const {data,error}=await q.range(inicio,fim);
       if(error) throw error;
