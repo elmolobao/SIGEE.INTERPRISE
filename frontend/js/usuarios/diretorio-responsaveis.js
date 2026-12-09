@@ -71,7 +71,7 @@
       try{
         const c = cliente();
         if(!c) throw new Error('Cliente Supabase indisponível.');
-        let q = c.from('usuarios_sigee').select('*');
+        let q = c.from('usuarios_sigee').select('id,nome,email,perfil,nte_id,nte,ativo,Ativo');
         const id = Number(nteId);
         if(Number.isFinite(id) && id > 0) q = q.eq('nte_id', id);
         const {data,error} = await q;

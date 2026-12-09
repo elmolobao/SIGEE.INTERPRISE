@@ -418,12 +418,12 @@
     if (!client || !client.from) return null;
 
     if (id) {
-      const { data } = await client.from(TABELA_USUARIOS_SIGEE).select('*').eq('id', id).maybeSingle();
+      const { data } = await client.from(TABELA_USUARIOS_SIGEE).select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id').eq('id', id).maybeSingle();
       if (data) return data;
     }
 
     if (email) {
-      const { data } = await client.from(TABELA_USUARIOS_SIGEE).select('*').eq('email', low(email)).maybeSingle();
+      const { data } = await client.from(TABELA_USUARIOS_SIGEE).select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id').eq('email', low(email)).maybeSingle();
       if (data) return data;
     }
 
@@ -446,7 +446,7 @@
         .from(TABELA_USUARIOS_SIGEE)
         .update(payload)
         .eq('id', existente.id)
-        .select('*')
+        .select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id')
         .maybeSingle();
       if (error) throw error;
       return { ok:true, data: data || Object.assign({}, existente, payload) };
@@ -455,7 +455,7 @@
     const { data, error } = await client
       .from(TABELA_USUARIOS_SIGEE)
       .insert(payload)
-      .select('*')
+      .select('id,nome,email,perfil,nte_id,nte,ativo,Ativo,forcar_troca_senha,pode_editar,criado_em,ultima_atividade,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id,auth_user_id')
       .maybeSingle();
     if (error) throw error;
     return { ok:true, data: data || payload };
