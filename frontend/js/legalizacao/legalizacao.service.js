@@ -898,7 +898,7 @@ async function obterProntuario(instituicaoId){
       const {data:imports,error:eimp}=await c.from('legalizacao_atos_importacao').select('id,lote_id,arquivo_origem,linha_origem,nte_numero,municipio,escola_nome,numero_publicacao,data_publicacao,numero_processo,vigencia_inicio,vigencia_fim,vigencia_origem,status_match,cnpj_extraido,detalhe,endereco_extraido,created_at,confirmado_em,confirmado_por_id').in('id',importacaoIds);
       if(!eimp&&imports?.length){
         const usuarioIds=[...new Set(imports.map(x=>Number(x.confirmado_por_id)).filter(Boolean))],usuarios=new Map();
-        if(usuarioIds.length){try{const {data:us,error:eu}=await c.from('usuarios_sigee').select('id,nome,nome_completo,email').in('id',usuarioIds);if(!eu)for(const u of us||[])usuarios.set(String(u.id),u);}catch(_){}}
+        if(usuarioIds.length){try{const {data:us,error:eu}=await c.from('usuarios_sigee').select('id,nome,email').in('id',usuarioIds);if(!eu)for(const u of us||[])usuarios.set(String(u.id),u);}catch(_){}}
         const im=new Map(imports.map(x=>[String(x.id),{...x,confirmado_por_nome:(()=>{const u=usuarios.get(String(x.confirmado_por_id));return u?.nome_completo||u?.nome||u?.email||null;})()}]));
         atosLegais=atosLegais.map(a=>({...a,importacao:im.get(String(a.importacao_id))||null}));
       }
