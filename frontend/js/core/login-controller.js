@@ -41,11 +41,6 @@
       || 'usuarios_sigee';
   }
 
-  // Ativado somente após provisionar Supabase Auth e aplicar RLS de produção.
-  function authSeguraAtiva() {
-    return window.SIGEE_CONFIG?.seguranca?.supabaseAuth === true;
-  }
-
   async function consultarUsuarioAuth(email, senha) {
     const cliente = obterCliente();
     if (!cliente?.auth?.signInWithPassword) throw new Error('Supabase Auth indisponível.');
@@ -60,34 +55,6 @@
       throw new Error('Identidade sem vínculo autorizado no SIGEE.');
     }
     return data;
-  }
-
-  async function consultarUsuarioOficial(email) {
-    const cliente = obterCliente();
-    if (!cliente) throw new Error('Cliente Supabase indisponível.');
-
-    const { data, error } = await cliente
-      .from(obterTabelaUsuarios())
-      .select('id,email,nome,perfil,nte_id,nte,ativo,Ativo,auth_user_id,forcar_troca_senha,senha,senha_hash,pode_editar,grupo_id,perfil_acesso_id,permissoes_override,unidade_tipo,escola_id')
-      .ilike('email', email)
-      .limit(1)
-      .maybeSingle();
-
-    if (error) throw error;
-    return data || null;
-  }
-
-  function senhaConfere(usuario, senhaInformada) {
-    const candidatos = [
-      usuario?.senha,
-      usuario?.senha_hash,
-      usuario?.password,
-      usuario?.password_hash
-    ].map(texto).filter(Boolean);
-
-    return candidatos.some(function (senhaSalva) {
-      return senhaSalva === senhaInformada;
-    });
   }
 
   function usuarioEstaAtivo(usuario) {
@@ -116,7 +83,7 @@
         return emailNormalizado(item?.email || item?.login) === email;
       });
 
-      if (indice >= 0) base[indice] = Object.assign({}, base[indice], usuario);
+      if (indice >= 0) base[indice] = usuarioSemCredenciais(Object.assign({}, base[indice], usuario));
       else base.push(Object.assign({}, usuario));
 
       window.usuariosDB = base;
@@ -158,19 +125,14 @@
     bloquearBotaoLogin(true);
 
     try {
-      // Transição controlada: contas já vinculadas usam exclusivamente Supabase Auth.
-      // Contas não provisionadas mantêm o fluxo anterior até a migração definitiva.
-      const cadastro = authSeguraAtiva() ? null : await consultarUsuarioOficial(email);
-      const usarAuth = authSeguraAtiva() || !!cadastro?.auth_user_id;
-      const oficial = usarAuth ? await consultarUsuarioAuth(email, senha) : cadastro;
-
-      if (!oficial || (!usarAuth && !senhaConfere(oficial, senha))) {
+      const oficial = await consultarUsuarioAuth(email, senha);
+      if (!oficial) {
         alert('E-mail ou senha inválidos.');
         return false;
       }
 
       if (!usuarioEstaAtivo(oficial)) {
-        if (usarAuth) await obterCliente()?.auth?.signOut?.();
+        await obterCliente()?.auth?.signOut?.();
         alert('Usuário desativado. Procure o administrador do SIGEE.');
         return false;
       }
@@ -226,7 +188,7 @@
           login_id: loginId,
           usuario: canonico,
           loginConcluido: true,
-          senhaProvisoriaUsada: !usarAuth && senha === (window.SIGEE_AUTH?.SENHA_PADRAO || 'SEC@2026')
+          senhaProvisoriaUsada: false
         }
       };
       await window.SIGEE_AUTH?.verificarPrimeiroAcesso?.(contextoPrimeiroAcesso);

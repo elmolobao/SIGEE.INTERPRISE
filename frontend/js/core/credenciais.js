@@ -168,99 +168,7 @@
 
   async function login(event) {
     event?.preventDefault?.();
-    event?.stopImmediatePropagation?.();
-
-    const email = emailNormalizado(document.getElementById('login-email')?.value);
-    const senha = texto(document.getElementById('login-senha')?.value);
-    if (!email || !senha) {
-      alert('Informe e-mail e senha.');
-      return false;
-    }
-
-    bloquearLogin(true);
-    try {
-      // A autoridade RC4.5 é carregada após login-controller e sobrescrevia seu
-      // handleLogin. Uma conta vinculada NUNCA pode voltar à senha legada.
-      const c = cliente();
-      if (!c) throw new Error('Cliente Supabase indisponível.');
-      const { data: identidade, error: erroIdentidade } = await c.from(TABELA_USUARIOS)
-        .select('id,auth_user_id,ativo')
-        .ilike('email', email).limit(1).maybeSingle();
-      if (erroIdentidade) throw erroIdentidade;
-      if (!identidade || !usuarioAtivo(identidade)) {
-        alert('E-mail ou senha inválidos.');
-        return false;
-      }
-      if (identidade.auth_user_id) {
-        const loginAuth = window.SIGEE_LOGIN_AUTH?.login;
-        if (typeof loginAuth !== 'function') throw new Error('Login Supabase Auth indisponível.');
-        return await loginAuth(event);
-      }
-      const oficial = await consultarUsuarioPorEmail(email);
-      if (!oficial || !senhaConfere(oficial, senha)) {
-        alert('E-mail ou senha inválidos.');
-        return false;
-      }
-      if (!usuarioAtivo(oficial)) {
-        alert('Usuário desativado. Procure o administrador do SIGEE.');
-        return false;
-      }
-      if (!window.SIGEE_SESSION?.normalizarUsuario || !window.SIGEE_SESSION?.setUser) {
-        throw new Error('Módulo de sessão não carregado.');
-      }
-
-      const canonico = window.SIGEE_SESSION.normalizarUsuario(oficial);
-      if (!canonico?.perfil) {
-        alert('Perfil de usuário inválido. Procure o administrador.');
-        return false;
-      }
-
-      // Preserva explicitamente o sinal de primeiro acesso no objeto de sessão.
-      canonico.forcar_troca_senha = oficial.forcar_troca_senha;
-      window.SIGEE_SESSION.setUser(canonico, {
-        source: 'login-credenciais-rc4.5.0', forceProfile: true, persist: true, emit: true
-      });
-
-      document.getElementById('tela-login')?.classList.add('hidden');
-      document.getElementById('sistema-dashboard')?.classList.remove('hidden');
-      atualizarIdentidade(canonico);
-      try { window.registrarLog?.('Acesso realizado ao SIGEE.'); } catch (_) {}
-      // A rota inicial é definida exclusivamente por SIGEE_AUTORIZACAO.
-      try { window.carregarEContarProcessosHorizontais?.(); } catch (_) {}
-
-      // RC10.8.17: este é o controlador de login efetivamente ativo no projeto.
-      // Dispara o evento oficial consumido pelo aviso de pendências.
-      window.__SIGEE_LOGIN_CONCLUIDO__ = true;
-      const loginId = `login-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      const detalheLogin = {
-        login_id: loginId,
-        usuario: canonico,
-        loginConcluido: true,
-        origem: 'credenciais-rc10.8.17'
-      };
-      document.dispatchEvent(new CustomEvent('sigee:login-concluido', { detail: detalheLogin }));
-      window.dispatchEvent(new CustomEvent('sigee:session-ready', { detail: detalheLogin }));
-
-      // A decisão é feita com o mesmo registro oficial usado para autenticar.
-      if (exigeTroca(oficial, senha)) {
-        // Transitório apenas na memória da aba; não persistir a senha na sessão.
-        window.__SIGEE_SENHA_LOGIN_PENDENTE__ = senha;
-        abrirModal(Object.assign({}, canonico, oficial));
-      } else {
-        window.__SIGEE_SENHA_LOGIN_PENDENTE__ = null;
-      }
-
-      setTimeout(function () {
-        try { window.sincronizarSupabaseSegundoPlanoSIGEE?.(); } catch (_) {}
-      }, 300);
-      return true;
-    } catch (erro) {
-      console.error('[SIGEE RC4.5.0] Falha no login.', erro);
-      alert('Não foi possível validar o acesso no banco de dados. Atualize a página e tente novamente.');
-      return false;
-    } finally {
-      bloquearLogin(false);
-    }
+    return window.SIGEE_LOGIN_AUTH.login(event);
   }
 
   function logout() {
@@ -276,28 +184,9 @@
     return true;
   }
 
-  async function resetarSenhaUsuarioMaster(id) {
-    const usuarioAtual = window.SIGEE_SESSION?.getUser?.();
-    const perfil = window.SIGEE_SESSION?.normalizarPerfil?.(usuarioAtual?.perfil) || texto(usuarioAtual?.perfil);
-    if (perfil !== 'Master') return alert('Operação permitida apenas para o perfil Master.');
-    if (!id) return alert('Usuário não localizado.');
-    if (!confirm(`Resetar a senha para ${SENHA_PROVISORIA} e exigir novo cadastro no próximo acesso?`)) return false;
-
-    const c = cliente();
-    if (!c) return alert('Cliente Supabase indisponível.');
-    try {
-      const { error } = await c.from(TABELA_USUARIOS)
-        .update({ senha: SENHA_PROVISORIA, senha_hash: SENHA_PROVISORIA, forcar_troca_senha: true })
-        .eq('id', id);
-      if (error) throw error;
-      await window.carregarListaUsuarios?.();
-      alert(`Senha redefinida para ${SENHA_PROVISORIA}. O recadastramento será obrigatório no próximo login.`);
-      return true;
-    } catch (erro) {
-      console.error('[SIGEE RC4.5.0] Erro no reset de senha.', erro);
-      alert('Erro ao resetar senha: ' + (erro.message || erro));
-      return false;
-    }
+  async function resetarSenhaUsuarioMaster() {
+    alert('Utilize a recuperação de senha pelo Supabase Auth.');
+    return false;
   }
 
   function instalarAutoridade() {
