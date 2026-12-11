@@ -15,7 +15,7 @@ async function atualizarContadoresControle(){
       'extd-count-extintas':c.extintas,
       'extd-count-custodia':c.custodia
     };
-    Object.entries(mapa).forEach(([id,valor])=>{const el=d.getElementById(id);if(el)el.textContent=String(valor??0)});
+    Object.entries(mapa).forEach(([id,valor])=>{const el=d.getElementById(id);if(el)el.textContent=String(valor??'—')});
     const pend=Number(c.solicitacoesAcervoPendentes||0),badge=d.getElementById('extd-count-solicitacoes'),alerta=d.getElementById('extd-solicitacoes-alerta');
     if(badge){badge.textContent=`${pend} pendente${pend===1?'':'s'}`;badge.classList.toggle('hidden',!service().podeAnalisarAcervo()||pend===0);}
     if(alerta){if(service().podeAnalisarAcervo()&&pend>0){alerta.classList.remove('hidden');alerta.innerHTML=`<b>⚠️ ${pend} solicitação${pend===1?'':'ões'} de alteração do acervo aguardando análise.</b> <button type="button" class="extd-btn primary" id="extd-ir-solicitacoes">Analisar agora</button>`;alerta.querySelector('#extd-ir-solicitacoes')?.addEventListener('click',()=>ativarPainel('custodia'));}else alerta.classList.add('hidden');}
