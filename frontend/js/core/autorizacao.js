@@ -8,6 +8,7 @@ if (window.__SIGEE_AUTORIZACAO_RC1201D__) return;
 window.__SIGEE_AUTORIZACAO_RC1201D__ = true;
 
 const ROTAS = Object.freeze({
+  'consulta-atas': null,
   painel: 'relatorios.visualizar',
   processos: 'processos.visualizar',
   'extintas-descredenciamento': 'escolas.visualizar',
@@ -111,9 +112,11 @@ function rotaCanonica(rota){
   return chave === 'relatorios' ? 'painel' : chave;
 }
 function capacidadeRota(rota){ return ROTAS[String(rota || '').trim()] || null; }
+function podeCAE(u=usuario()){return !!u && ['Master','SEC','Administrador','Técnico'].includes(perfil(u)) && window.SIGEE_MODULOS?.vinculos?.(u)?.length>0;}
 function autorizarRota(rota, silencioso=false){
   const chave = String(rota || '').trim();
   const u = usuario();
+  if(chave==='consulta-atas') return podeCAE(u);
   const modulo = MODULO_ROTA[chave] || null;
   if (perfil(u)==='Master' && (!modulo || window.SIGEE_MODULOS?.podeAcessar?.(modulo,u)===true)) return true;
   if (modulo && window.SIGEE_MODULOS?.podeAcessar?.(modulo,u)!==true) {
@@ -491,7 +494,7 @@ function renderizarMenu(){
   const destaques = MENU_DESTAQUES.filter(item => itemPermitido(item, u));
   const territorial = MENU_GESTAO_TERRITORIAL.filter(item => itemPermitido(item, u));
   const administrativos = MENU_ADMIN.filter(item => itemPermitido(item, u));
-  const assinatura = `RC12.0.10A.36.3.15|${perfil(u)}|LEG:${legalizacao.map(i=>i.id).join(',')}|EXT:${extintas.map(i=>i.id).join(',')}|DESTAQUES:${destaques.map(i=>i.id).join(',')}|GT:${territorial.map(i=>i.id).join(',')}|ADMIN:${administrativos.map(i=>i.id).join(',')}`;
+  const assinatura = `${podeCAE(u)}|RC12.0.10A.36.3.15|${perfil(u)}|LEG:${legalizacao.map(i=>i.id).join(',')}|EXT:${extintas.map(i=>i.id).join(',')}|DESTAQUES:${destaques.map(i=>i.id).join(',')}|GT:${territorial.map(i=>i.id).join(',')}|ADMIN:${administrativos.map(i=>i.id).join(',')}`;
   const precisaRelatorios = extintas.some(i=>i.tipo==='relatorios');
   const estruturaIntegra = nav.dataset.sigeeMenuAssinatura === assinatura &&
     (!legalizacao.length || document.getElementById('menu-modulo-legalizacao')) &&
@@ -499,6 +502,7 @@ function renderizarMenu(){
     (!destaques.length || document.getElementById('menu-plano-acao-tecnico')?.parentElement===nav) &&
     (!territorial.length || document.getElementById('menu-submodulo-territorial')) &&
     (!precisaRelatorios || document.getElementById('menu-relatorios-rc6501')) &&
+    (!podeCAE(u) || document.getElementById('menu-consulta-atas')?.parentElement===nav) &&
     (!administrativos.length || (document.getElementById('menu-administrativo-grupo') && document.getElementById('submenu-administracao')));
   if (estruturaIntegra) {
     atualizarIdentidade();
@@ -514,6 +518,7 @@ function renderizarMenu(){
   if(extintas.length) fragment.appendChild(criarGrupoExtintas(extintas,territorial));
   else territorial.forEach(item=>fragment.appendChild(criarBotao(item,'sigee-menu-item-principal')));
   destaques.forEach(item=>fragment.appendChild(criarBotao(item,'sigee-menu-item-principal')));
+  if(podeCAE(u)) fragment.appendChild(criarBotao({id:'menu-consulta-atas',rota:'consulta-atas',icone:'🔎',rotulo:'Consulta de Atas Escolares',capacidade:null},'sigee-menu-item-principal'));
   if(administrativos.length) fragment.appendChild(criarGrupoAdministrativo(administrativos));
   nav.replaceChildren(fragment);
   nav.dataset.sigeeMenuAssinatura = assinatura;
@@ -572,7 +577,7 @@ function atualizarRotuloPerfilUsuario(){
 }
 function garantirRotaVisivel(rota){
   const mapa={
-    painel:'aba-painel', processos:'aba-processos', escolas:'aba-escolas',
+    'consulta-atas':'aba-consulta-atas', painel:'aba-painel', processos:'aba-processos', escolas:'aba-escolas',
     usuarios:'aba-usuarios', logs:'aba-logs', diagnostico:'aba-diagnostico',
     'controle-acesso-ntes':'aba-controle-acesso-ntes', relatorios:'aba-painel',
     'sala-situacao':'aba-sala-situacao', 'centro-inteligencia':'aba-painel',
@@ -624,6 +629,7 @@ function navegarPara(rota, opcoes={}){
   const silencioso = opcoes.silencioso === true || navegacaoAutomatica === true || opcoes.manual !== true;
   if (!autorizarRota(rota, silencioso)) return false;
   if(opcoes.inicial !== true) sincronizarContextoMenu(rota);
+  if(rota==='consulta-atas'){garantirRotaVisivel(rota);return window.SIGEE_CAE?.abrir?.()===true;}
   const original = navegarOriginal();
 
   if (rota === 'nova-solicitacao') {
