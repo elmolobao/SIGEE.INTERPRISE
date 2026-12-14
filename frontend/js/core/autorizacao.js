@@ -518,7 +518,7 @@ function renderizarMenu(){
   if(extintas.length) fragment.appendChild(criarGrupoExtintas(extintas,territorial));
   else territorial.forEach(item=>fragment.appendChild(criarBotao(item,'sigee-menu-item-principal')));
   destaques.forEach(item=>fragment.appendChild(criarBotao(item,'sigee-menu-item-principal')));
-  if(podeCAE(u)) fragment.appendChild(criarBotao({id:'menu-consulta-atas',rota:'consulta-atas',icone:'🔎',rotulo:'Consulta de Atas Escolares',capacidade:null},'sigee-menu-item-principal'));
+  if(podeCAE(u)) fragment.appendChild(criarBotao({id:'menu-consulta-atas',rota:'consulta-atas',icone:'🔎',rotulo:'Consulta de Registros Escolares',capacidade:null},'sigee-menu-item-principal'));
   if(administrativos.length) fragment.appendChild(criarGrupoAdministrativo(administrativos));
   nav.replaceChildren(fragment);
   nav.dataset.sigeeMenuAssinatura = assinatura;
