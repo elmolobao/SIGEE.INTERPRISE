@@ -21,6 +21,33 @@ async function supa(path,data,token){
  if(!r.ok)throw Error(r.status>=500||r.status===429?'temporario':'supabase');
  return r.status===204?null:r.json();
 }
+// Formatos aceitos no envio. O PDF é entregue como download, nunca renderizado pela API.
+function attachmentOK(e){
+ if(e?.acao!=='ANEXAR')return true;
+ if(e.tipo==='GPS')return !e.arquivo&&[e.latitude,e.longitude,e.precisao].every(Number.isFinite);
+ if(!['DOC','FOTO'].includes(e.tipo)||typeof e.arquivo!=='string'||e.arquivo.length>2796204)return false;
+ const b=Buffer.from(e.arquivo,'base64');
+ if(b.length<16||b.length>2097152||b.toString('base64')!==e.arquivo)return false;
+ if(e.tipo==='DOC'){
+  const pdf=b.toString('latin1');
+  return /^%PDF-[12]\.\d/.test(pdf)&&/%%EOF\s*$/.test(pdf)&&!/\/(JavaScript|JS|Launch|EmbeddedFile|OpenAction|RichMedia)\b/i.test(pdf);
+ }
+ if(b.readUInt16BE(0)!==0xffd8||b.readUInt16BE(b.length-2)!==0xffd9)return false;
+ let frame=false;
+ for(let i=2;i+4<b.length;){
+  if(b[i++]!==255)return false;
+  const marker=b[i++],size=b.readUInt16BE(i);
+  if(size<2||i+size>b.length||marker===0xe1||marker===0xed||marker===0xfe)return false;
+  if(marker===0xc0||marker===0xc2){
+   if(size<8)return false;
+   const h=b.readUInt16BE(i+3),w=b.readUInt16BE(i+5);
+   frame=h>0&&w>0&&h<=1920&&w<=1920;
+  }
+  if(marker===0xda)return frame;
+  i+=size;
+ }
+ return false;
+}
 module.exports=async(req,res)=>{
  res.setHeader('Cache-Control','private, no-store');
  const deny=(status=403)=>res.status(status).json({ok:false});
@@ -31,7 +58,7 @@ module.exports=async(req,res)=>{
  try{
   const b=req.body;
   if(!b)return deny(400);
-  if(Buffer.byteLength(JSON.stringify(b))>1100000)return deny(413);
+  if(Buffer.byteLength(JSON.stringify(b))>(b.evento?.acao==='ANEXAR'?2900000:1100000))return deny(413);
   if(b.action==='sair'){
    cookie('',0);
    const s=read(cookies['__Host-ocf']);
@@ -58,8 +85,9 @@ module.exports=async(req,res)=>{
    session=read(cookies['__Host-ocf']);
    if(!session?.jwt||session.fp!==fingerprint)return deny();
   }else return deny();
+  if(!attachmentOK(b.evento))return deny(422);
   const payload={p_evento:b.action==='consultar'?(b.evento??null):null,p_servidor:secret,p_desafio:proof.id,p_chave:fingerprint,p_codigo:b.action==='entrar'&&b.code?String(b.code):null};
-  const result=await supa('/rest/v1/rpc/sigee_ocf06_acesso',payload,session.jwt);
+  const result=await supa('/rest/v1/rpc/sigee_ocf07_acesso',payload,session.jwt);
   if(!result?.ok){cookie('',0);return deny();}
   if(b.action==='entrar'){
    const value=seal(session);
