@@ -28,9 +28,6 @@ async function post(action,params={}){
  if(r.status===413)throw Error('413');if(!r.ok)throw Error(String(r.status));
  return r.json();
 }
-const statusLabels={PENDENTE:'Pendente',NAO_APRESENTADO:'Não apresentado',APRESENTADO:'Apresentado',EM_ANALISE:'Em análise',CONFORME:'Conforme',NAO_CONFORME:'Não conforme',NAO_SE_APLICA:'Não se aplica'};
-const irregular={"AUTORIZACAO_VENCIDA_EF1": "Autorização vencida do Ensino Fundamental I", "AUTORIZACAO_VENCIDA_EF2": "Autorização vencida do Ensino Fundamental II", "AUTORIZACAO_VENCIDA_EM": "Autorização vencida do Ensino Médio", "OFERTA_SEM_AUTORIZACAO_EF1": "Oferta de Ensino Fundamental I sem autorização", "OFERTA_SEM_AUTORIZACAO_EF2": "Oferta de Ensino Fundamental II sem autorização", "OFERTA_SEM_AUTORIZACAO_EM": "Oferta de Ensino Médio sem autorização", "UNIDADE_FILIAL_SEM_AUTORIZACAO_CREDENCIAMENTO": "Unidade de Ensino (filial) sem autorização/credenciamento"};
-const conclusions={FAVORAVEL:'Favorável',FAVORAVEL_COM_RESSALVAS:'Favorável com ressalvas',DESFAVORAVEL:'Desfavorável'};
 async function downloadEvidence(data){
  const bytes=Uint8Array.from(atob(data.arquivo),x=>x.charCodeAt(0));
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -162,19 +159,16 @@ function legalResult(data,event){
  if(data.coleta?.enviado){disposeEditor();notice.textContent='Entrega registrada para conferência.';return;}
  if(event.acao==='ABRIR'){
   const task=data.tarefas.find(a=>a.id===event.id);
-  if(data.coleta?.modelo&&task){openEditor(task,data.coleta);editing.refreshProof?.(data,event);}
+  if(data.coleta?.modelo&&task){if(!data.coleta.modelo.definicoes){data.aviso="Instale a revisão de formulários no banco antes de abrir a tarefa.";return;}openEditor(task,data.coleta);editing?.refreshProof?.(data,event);}
  }else if(editing&&data.coleta){
   editing.rev=data.coleta.revisao;
   editing.dirty=false;editing.refreshProof?.(data,event);editing.message.textContent='Rascunho salvo · revisão '+editing.rev;
  }
 }
-const extVisitLabels={escola_localizada:'Escola localizada?',desativacao_constatada:'Instituição desativada?',responsavel_localizado:'Responsável ou mantenedor localizado?',acervo_localizado:'Acervo localizado?',acervo_recuperado:'Acervo recuperado na diligência?'};
-const packing={CAIXA:'Caixa',CLASSIFICADOR:'Classificador',LIVRO:'Livro',PASTA:'Pasta',ENVELOPE:'Envelope',VOLUME:'Volume',AVULSO:'Avulso',OUTRO:'Outro'};
-const condition={COMPLETO:'Completo',INCOMPLETO:'Incompleto',NAO_ENTREGUE:'Não entregue',COM_AVARIA:'Com avaria'};
-const questions=["1. O acervo recolhido estava devidamente organizado por ordem alfabética?", "2. Foram disponibilizados os prontuários dos alunos?", "3. Foram disponibilizados diários de classe?", "4. Foram disponibilizadas Atas de Resultados Finais?", "5. O estado de conservação do acervo estava satisfatório?", "6. Foi detectada alguma inconformidade ou observação relevante no acervo documental ou no processo de descredenciamento?"];
 function initExt({fields,field,add,r,m,info,ctx}){
  const hasVisit=m.tipos.includes('SUS'),hasInv=m.tipos.includes('INV');
- const yn={SIM:'Sim',NAO:'Não'},entries=[],docs=[],diagnosis=[];
+ const defs=m.definicoes,packing=Object.fromEntries(defs.embalagens||[]),condition=Object.fromEntries(defs.condicoes||[]);
+ const entries=[],docs=[],diagnosis=[];
  let contact,summary,destination;
  function input(root,key,label,opts,required=false,kind='textarea',initial=r[key]){
   const el=field(root,key,label,initial,opts,required,kind);
@@ -182,15 +176,15 @@ function initExt({fields,field,add,r,m,info,ctx}){
  }
  if(hasVisit){
   add(fields,'h3','Inspeção de suspeita de extinção');
-  for(const [key,text] of Object.entries(extVisitLabels))input(fields,key,text,yn,true);
+  for(const [key,text,choices] of defs.visita)input(fields,key,text,Object.fromEntries(choices),true);
   contact=add(fields,'fieldset');add(contact,'legend','Mantenedor ou responsável');
-  input(contact,'contato_nome','Nome',null,true,'text');
-  input(contact,'contato_telefone','Telefone',null,true,'tel');
-  input(contact,'contato_email','E-mail',null,true,'email');
-  input(contact,'prazo_legalizacao','Prazo para providências na Legalização',null,true,'date');
-  input(contact,'contato_observacoes','Observações de contato');
-  input(fields,'evidencias','Diligências e evidências');
-  input(fields,'relatorio','Relatório técnico da inspeção',null,true);
+  input(contact,'contato_nome',defs.contato.contato_nome,null,true,'text');
+  input(contact,'contato_telefone',defs.contato.contato_telefone,null,true,'tel');
+  input(contact,'contato_email',defs.contato.contato_email,null,true,'email');
+  input(contact,'prazo_legalizacao',defs.contato.prazo_legalizacao,null,true,'date');
+  input(contact,'contato_observacoes',defs.contato.contato_observacoes);
+  input(fields,'evidencias',defs.contato.evidencias);
+  input(fields,'relatorio',defs.contato.relatorio,null,true);
   destination=add(fields,'p');
  }
  if(hasInv){
@@ -237,17 +231,19 @@ function initExt({fields,field,add,r,m,info,ctx}){
   plus.onclick=()=>{const row=documentRow(null,{});fields.oninput();row.desc.focus();};
   summary=add(fields,'p',null,'extTotals');
   add(fields,'h3','Informações do acervo coletado');
-  questions.forEach((q,i)=>{
+  defs.diagnostico.forEach((q,i)=>{
    const n=i+1,k='diagnostico_item_'+n,d=k+'_detalhe';
    const group=add(fields,'fieldset');
-   const answer=input(group,k,q,n===6?yn:{...yn,PARCIALMENTE:'Parcialmente'},true,'text',r[k]??m.diagnostico[k]??'');
-   const detail=input(group,d,n===6?'Descreva a inconformidade ou observação relevante':'Detalhe o atendimento parcial',null,true,'textarea',r[d]??m.diagnostico[d]??'');
+   const answer=input(group,k,q.pergunta,Object.fromEntries(q.opcoes),true,'text',r[k]??m.diagnostico[k]??'');
+   const detail=input(group,d,q.detalhe,null,true,'textarea',r[d]??m.diagnostico[d]??'');
    diagnosis.push({answer,detail,n});
   });
  }
  function change(){
   if(hasVisit){
    const des=fields.elements.desativacao_constatada.value,found=fields.elements.responsavel_localizado.value;
+   const recovered=fields.elements.acervo_recuperado;
+   recovered.setCustomValidity(recovered.value==='SIM'&&fields.elements.acervo_localizado.value!=='SIM'?'O acervo não pode ser registrado como recuperado sem ter sido localizado.':'');
    contact.hidden=contact.disabled=!(des==='SIM'&&found==='SIM');
    destination.textContent=(!des||!found?'':des==='NAO'?'Suspeita não confirmada. ':found==='SIM'?'Indicação de encaminhamento à Legalização. ':'Indicação de descredenciamento compulsório. ')+'A decisão cabe à equipe que confere a visita.';
   }
@@ -261,7 +257,7 @@ function initExt({fields,field,add,r,m,info,ctx}){
    }
    summary.textContent=Object.entries(totals).map(([k,v])=>packing[k]+' · '+v).join('   |   ');
    info.textContent=docs.filter(x=>!x.retiring).length+' documentos · '+totals.CAIXA+' caixa(s)';
-   for(const {answer,detail,n} of diagnosis)detail.disabled=detail.parentElement.hidden=answer.value!==(n===6?'SIM':'PARCIALMENTE');
+   for(const {answer,detail,n} of diagnosis)detail.disabled=detail.parentElement.hidden=answer.value!==defs.diagnostico[n-1].detalhar;
   }else info.textContent='A visita não altera a situação da escola.';
  }
  const active=()=>entries.filter(x=>!x.el.matches(':disabled'));
@@ -294,6 +290,9 @@ function openEditor(task,c){
   if(text!=null)el.textContent=text;if(cls)el.className=cls;
   parent.append(el);return el;
  }
+ const defs=m.definicoes;
+ if(!defs){notice.textContent='Atualize a integração dos formulários do SIGEE.';return;}
+ const irregular=Object.fromEntries(defs.irregularidades||[]);
  const dialog=add(document.body,'dialog',null,'legCampo');
  const ctx=editing={task,dialog,rev:c.revisao,dirty:false};
  const title=add(dialog,'div',null,'legTitle');
@@ -317,24 +316,24 @@ function openEditor(task,c){
   controls.push({label,input});return input;
  }
  const isExt=['SUS','INV'].includes(m.tipo);
- const visit=field(fields,'data_visita',isExt?'Data da atividade':'Data da visita',r.data_visita||task.dia,null,true,'date');
+ const visit=field(fields,'data_visita',defs.contato?.data_inspecao||defs.orientacao?.data_visita||(isExt?'Data da atividade':'Data da visita'),r.data_visita||task.dia,null,true,'date');
  const rows=[];let deadline,days;
  const ext=isExt?initExt({fields,field,add,r,m,info,ctx}):null;
  if(ext){ctx.ext=ext;}else if(ori){
-  const code=field(fields,'cod_inep','Código INEP/MEC',r.cod_inep??m.inep,null,false,'text');
+  const code=field(fields,'cod_inep',defs.orientacao.cod_inep,r.cod_inep??m.inep,null,false,'text');
   code.inputMode='numeric';code.maxLength=20;code.pattern='[0-9]{0,20}';
-  days=field(fields,'prazo_dias','Prazo sugerido pelo responsável (dias)',r.prazo_dias,Object.fromEntries([15,20,25,30,35,40,45,50,60].map(n=>[n,n])),true);
-  deadline=field(fields,'prazo_regularizacao','Data limite calculada','',null,false,'date');deadline.readOnly=true;
+  days=field(fields,'prazo_dias',defs.orientacao.prazo_dias,r.prazo_dias,Object.fromEntries(defs.prazos.map(n=>[n,n])),true);
+  deadline=field(fields,'prazo_regularizacao',defs.orientacao.prazo_regularizacao,'',null,false,'date');deadline.readOnly=true;
   const set=add(fields,'fieldset');add(set,'legend','Irregularidades constatadas *');
   for(const [key,label] of Object.entries(irregular)){
    const box=add(set,'label',null,'legCheck');const input=add(box,'input');input.type='checkbox';input.name='irregularidades';input.value=key;
    input.checked=(r.irregularidades||m.grupos||[]).includes(key);add(box,'span',label);
   }
-  for(const [k,label] of Object.entries({ciente_nome:'Nome do representante',ciente_funcao:'Cargo ou função',declaracao_ciencia:'Declaração de ciência das ações e orientações',acordo_firmado:'Acordo firmado para início da regularização'}))
+  for(const [k,label] of Object.entries(defs.orientacao))if(!['cod_inep','data_visita','prazo_dias','prazo_regularizacao'].includes(k))
    field(fields,k,label,r[k],null,true,k.startsWith('ciente')?'text':'textarea');
  }else{
   let group;
-  const states=Object.fromEntries(Object.entries(statusLabels).filter(([k])=>reg?!['NAO_APRESENTADO','APRESENTADO','EM_ANALISE'].includes(k):k!=='PENDENTE'));
+  const states=Object.fromEntries(defs.estados);
   for(const item of m.itens){
    if(group!==item.grupo){group=item.grupo;add(fields,'h3',irregular[group]||group||'Verificação');}
    const block=add(fields,'fieldset');add(block,'legend',(item.codigo||'Item')+' · '+item.descricao);
@@ -347,7 +346,7 @@ function openEditor(task,c){
    rows.push({item,state,note,guide});
   }
   if(reg){
-   field(fields,'resultado_global','Conclusão técnica',r.resultado_global,conclusions,true);
+   field(fields,'resultado_global','Conclusão técnica',r.resultado_global,Object.fromEntries(defs.conclusoes),true);
    field(fields,'relatorio_tecnico','Relatório técnico',r.relatorio_tecnico,null,true);
   }
  }
