@@ -191,6 +191,14 @@
  let agenda;
  const sourceFor=a=>agenda.fontes.find(f=>f.origem===a.origem);
  const enabled=f=>f.tipo!=='INV'||f.modalidade==='IN_LOCO';
+async function downloadEvidence(data){
+ const bytes=Uint8Array.from(atob(data.arquivo),x=>x.charCodeAt(0));
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(hash!==data.resumo)throw Error('Falha de integridade');
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+ const a=document.createElement('a');a.href=url;a.download='SIGEE-'+hash.slice(0,16)+(data.tipo==='FOTO'?'.jpg':'.pdf');
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
  function showDelivery(r){
   const pane=document.createElement('article'),values=r.respostas;
   function line(key,value){
@@ -200,6 +208,27 @@
   const back=document.createElement('button');back.textContent='Voltar à agenda';back.onclick=showAgenda;pane.append(back);
   line('Entrega para conferência',(r.tipos||[r.tipo]).map(k=>types[k]).join(' + ')+' · '+date(r.enviado));
   line('Identificação do autor',r.autor);
+  if(r.anexos?.length){
+   line('Evidências da entrega',r.anexos.length+' registro(s)');
+   for(const e of r.anexos){
+    const g=e.localizacao;
+    line(({GPS:'Localização',DOC:'Documento PDF',FOTO:'Foto'})[e.tipo]+' · '+e.titulo,
+     [e.nota,date(e.criado),g?g.latitude+', '+g.longitude+' (± '+g.precisao+' m)':Math.ceil(e.bytes/1024)+' KiB','Autor · '+e.autor,'Aparelho · '+e.aparelho,'SHA-256 · '+e.resumo].filter(Boolean).join('\n'));
+    if(g)continue;
+    const btn=document.createElement('button');btn.textContent='Baixar '+(e.tipo==='FOTO'?'foto':'PDF');
+    btn.onclick=async()=>{
+     const token=seq;btn.disabled=true;
+     try{
+      const {data:download,error}=await window.SIGEE_SUPABASE_CLIENT.rpc('sigee_ocf07_admin',{p_nte:Number(nte.value),p_dados:{acao:'arquivo',id:r.tarefa,evidencia:e.id}});
+      if(token!==seq||!btn.isConnected)return;
+      if(error||download.resumo!==e.resumo)throw Error();
+      await downloadEvidence(download);
+     }catch{if(token===seq)msg.textContent='Não foi possível baixar ou validar esta evidência.';}
+     finally{btn.disabled=false;}
+    };
+    pane.append(btn);
+   }
+  }
   if(!r.modelo)line('Atenção','A origem foi alterada. Confira as respostas pelos identificadores antes de prosseguir.');
   if(['SUS','INV'].includes(r.tipo)){
    const titles={data_visita:'Data da atividade',escola_localizada:'Escola localizada',desativacao_constatada:'Instituição desativada',responsavel_localizado:'Responsável localizado',acervo_localizado:'Acervo localizado',acervo_recuperado:'Acervo recuperado',contato_nome:'Nome do responsável',contato_telefone:'Telefone',contato_email:'E-mail',prazo_legalizacao:'Prazo para providências',contato_observacoes:'Observações do contato',evidencias:'Diligências e evidências',relatorio:'Relatório técnico'};
@@ -235,7 +264,7 @@
   const token=++seq;
   editing=busy=true;controls();msg.textContent='Consultando atribuições…';
   try{
-   const {data:r,error}=await window.SIGEE_SUPABASE_CLIENT.rpc('sigee_ocf06_admin',{p_nte:Number(nte.value),p_dados});
+   const {data:r,error}=await window.SIGEE_SUPABASE_CLIENT.rpc('sigee_ocf07_admin',{p_nte:Number(nte.value),p_dados});
    if(token!==seq)return;
    if(error)throw error;
    msg.textContent='';
@@ -245,7 +274,7 @@
   }catch(err){
    if(token===seq){
     if(!agenda)render();
-    msg.textContent=err.code==='P0001'?err.message:'Confira a instalação da OCF-06 e atualize a agenda.';
+    msg.textContent=err.code==='P0001'?err.message:'Confira a instalação da OCF-07 e atualize a agenda.';
     if(p_dados?.tipo==='FIS'&&err.code==='P0001'&&err.message.includes('Checklist incompleto')&&/^IRR-[0-9]+$/.test(p_dados.origem)){
      const prepare=document.createElement('button');prepare.textContent='Preparar requisitos pelo SIGEE';
      prepare.onclick=async()=>{
