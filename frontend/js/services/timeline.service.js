@@ -106,7 +106,8 @@
     // eram convertidas indevidamente em RETIRADO.
     // A etapa persistida tem precedência. Retirada somente é reconhecida quando
     // houver estado/ação inequívoca de entrega do documento.
-    if (/AGUARDANDO RETIRADA|DEFERIDO/.test(etapa)) return 'DEFERIDO';
+    if (etapa === 'INDEFERIDO') return 'INDEFERIDO';
+    if (/^(AGUARDANDO RETIRADA|DEFERIDO)$/.test(etapa)) return 'DEFERIDO';
     if (/^RETIRADO$/.test(etapa)) return 'RETIRADO';
 
     if (ehPastaRecebida(obj)) return 'PASTA_RECEBIDA';
