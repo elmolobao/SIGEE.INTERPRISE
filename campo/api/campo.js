@@ -18,7 +18,7 @@ async function supa(path,data,token){
  const headers={apikey:anon,'Content-Type':'application/json'};
  if(token)headers.Authorization='Bearer '+token;
  const r=await fetch(base+path,{method:'POST',headers,body:JSON.stringify(data),signal:AbortSignal.timeout(10000),redirect:'error'});
- if(!r.ok)throw Error('supabase');
+ if(!r.ok)throw Error(r.status>=500||r.status===429?'temporario':'supabase');
  return r.status===204?null:r.json();
 }
 module.exports=async(req,res)=>{
@@ -30,7 +30,8 @@ module.exports=async(req,res)=>{
  const cookie=(v,age)=>res.setHeader('Set-Cookie','__Host-ocf='+v+'; Max-Age='+age+'; Path=/; Secure; HttpOnly; SameSite=Strict');
  try{
   const b=req.body;
-  if(!b||JSON.stringify(b).length>8192)return deny(400);
+  if(!b)return deny(400);
+  if(Buffer.byteLength(JSON.stringify(b))>1100000)return deny(413);
   if(b.action==='sair'){
    cookie('',0);
    const s=read(cookies['__Host-ocf']);
@@ -58,7 +59,7 @@ module.exports=async(req,res)=>{
    if(!session?.jwt||session.fp!==fingerprint)return deny();
   }else return deny();
   const payload={p_evento:b.action==='consultar'?(b.evento??null):null,p_servidor:secret,p_desafio:proof.id,p_chave:fingerprint,p_codigo:b.action==='entrar'&&b.code?String(b.code):null};
-  const result=await supa('/rest/v1/rpc/sigee_ocf04_acesso',payload,session.jwt);
+  const result=await supa('/rest/v1/rpc/sigee_ocf05_acesso',payload,session.jwt);
   if(!result?.ok){cookie('',0);return deny();}
   if(b.action==='entrar'){
    const value=seal(session);
@@ -66,5 +67,5 @@ module.exports=async(req,res)=>{
    cookie(value,Math.floor((session.exp-Date.now())/1000));
   }
   return res.json(result);
- }catch{return deny();}
+ }catch(err){return deny(err.message==='temporario'||['TimeoutError','TypeError'].includes(err.name)?503:403);}
 };
