@@ -18,3 +18,14 @@ summary{cursor:pointer;padding:6px 0;color:#154e82}nav{display:flex;flex-wrap:wr
 nav [aria-pressed=true]{background:#006761;color:white}
 #sair{background:transparent;color:#96342f;margin-top:15px}#msg{color:#943b21;font-weight:600}footer{margin:25px 0;text-align:center;font-size:13px;color:#536b81}
 .task{margin-top:16px;padding:18px 0 6px;border-top:1px solid #c1d2e5}.task small{color:#006761;font-weight:650}.task h3{margin:6px 0}.task button{margin-top:10px}
+.legCampo{width:min(660px,100%);height:96dvh;max-height:100dvh;max-width:100vw;padding:0 16px;border:0;border-radius:16px;color:#123659;overflow-wrap:anywhere;overscroll-behavior:contain}
+.legCampo::backdrop{background:#071f38bd}
+.legCampo fieldset{min-width:0;border:1px solid #c3d3e5;border-radius:12px;margin:18px 0;padding:12px}
+.legCampo legend{font-weight:700;max-width:100%;white-space:normal}
+.legCampo textarea{font:16px system-ui;width:100%;padding:10px;color:inherit;border:1px solid #a9bacd;border-radius:10px}
+.legCampo .legCheck{display:flex;gap:10px;align-items:center}
+.legCampo input[type=checkbox]{width:20px;min-width:20px;height:20px;min-height:20px}
+.legTitle,.legActions{position:sticky;background:white;z-index:1;padding:12px 0}
+.legTitle{top:0;border-bottom:2px solid #eab844}.legTitle h2{font-size:18px;margin:5px 0}.legTitle p,.legNotice{font-size:14px;margin:2px 0}.legNotice{color:#006761;font-weight:650}
+.legActions{bottom:0;display:flex;gap:6px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.legActions button{font-size:14px;padding:8px;flex:1}.legActions button:first-child{color:#104d86;background:#edf4fb}.legActions button:last-child{background:#006761}
