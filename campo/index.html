@@ -1,0 +1,22 @@
+<!doctype html><html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#092f59"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/192.png"><link rel="icon" href="/192.png">
+<link rel="stylesheet" href="/campo.css"><title>SIGEE Campo</title><script defer src="/app.js"></script></head>
+<body><header><div class="brand"><img src="/192.png" width="46" height="46" alt=""><div>SIGEE <b>Campo</b><small>Operações em Campo</small></div></div>
+<span id="net">Conectando</span></header>
+<main><article id="login"><div class="eyebrow">SEC / BA · ACESSO INDIVIDUAL</div>
+<h1>Entrar no SIGEE Campo</h1><p>Use suas credenciais do SIGEE neste aparelho.</p>
+<form><label>E-mail<input type="email" name="email" required autocomplete="username" maxlength="254"></label>
+<label>Senha<input type="password" name="password" required autocomplete="current-password"></label>
+<label>Código de ativação <small>Somente no primeiro acesso</small><input name="code" placeholder="XXXX XXXX XXXX" autocomplete="one-time-code" maxlength="16" autocapitalize="characters"></label>
+<button type="submit">Entrar</button></form>
+<details><summary>Como ativar este aparelho?</summary>Solicite um código à gestão do NTE. Digite-o em até 10 minutos. Use o mesmo navegador ou aplicativo instalado nos próximos acessos.</details>
+</article>
+<section id="painel" hidden><article><div class="eyebrow" id="nte"></div><h1 id="nome"></h1><label>Equipe em uso<select></select></label><p id="area"></p></article>
+<nav aria-label="Menu de campo"></nav><article aria-live="polite"><h2></h2><p id="text"></p></article>
+<button id="sair">Encerrar sessão</button></section>
+<p id="msg" role="status"></p>
+<aside><button id="install" hidden>Instalar SIGEE Campo</button>
+<details><summary>Instalação no celular ou tablet</summary>Instale antes de ativar. No Safari, use Compartilhar e Adicionar à Tela de Início. No Android, use o menu do navegador e escolha Instalar aplicativo ou Adicionar à tela inicial.</details></aside>
+<footer>Secretaria da Educação do Estado da Bahia</footer></main></body></html>
