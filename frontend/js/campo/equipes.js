@@ -1,4 +1,4 @@
-// SIGEE Campo • OCF-03
+// SIGEE Campo • OCF-04
 (() => {
  'use strict';
  const open=document.getElementById('ocf-abrir');
@@ -30,7 +30,7 @@
  #ocf-central [data-list]{max-height:210px;overflow:auto}
  </style>
  <header><div><small>SIGEE · OPERAÇÕES EM CAMPO</small><h2 id="ocf-title">Equipes e competências</h2></div><button type="button" data-close>Fechar</button></header>
- <div class="body"><div class="bar"><label>NTE <select data-nte></select></label><button data-reload>Atualizar</button><button data-devices>Dispositivos</button><button data-new>Nova equipe</button></div>
+ <div class="body"><div class="bar"><label>NTE <select data-nte></select></label><button data-reload>Atualizar</button><button data-agenda>Agenda e distribuição</button><button data-devices>Dispositivos</button><button data-new>Nova equipe</button></div>
  <p role="alert" data-msg></p><div data-main></div></div>`;
  document.body.append(dialog);
  const $=s=>dialog.querySelector(s),main=$('[data-main]'),nte=$('[data-nte]'),msg=$('[data-msg]');
@@ -40,7 +40,7 @@
  const checks=(obj,name,selected)=>Object.entries(obj).map(([k,v])=>`<label><input type="checkbox" name="${name}" value="${esc(k)}" ${selected.includes(k)?'checked':''}> ${esc(v)}</label>`).join('');
  let data,people,master,seq=0,editing=false,busy=false;
  function reset(){
-  seq++;busy=editing=false;data=people=null;main.replaceChildren();msg.textContent='';
+  seq++;busy=editing=false;agenda=data=people=null;main.replaceChildren();msg.textContent='';
  }
  function access(){
   if(dialog.open)dialog.close();
@@ -49,6 +49,7 @@
  }
  function controls(){
   nte.disabled=busy||editing||!master;
+  $('[data-agenda]').disabled=busy||editing||!data;
   $('[data-devices]').disabled=busy||editing||!data;
   $('[data-new]').disabled=busy||editing||!data;
   $('[data-reload]').disabled=busy||editing;
@@ -88,7 +89,7 @@
    msg.textContent=payload?'Equipe atualizada.':'';
    render();
   }catch(err){
-   if(token===seq)msg.textContent=err.code==='P0001'?err.message:'Não foi possível acessar as equipes. Verifique a conexão, a sessão e a instalação do SQL OCF-03.';
+   if(token===seq)msg.textContent=err.code==='P0001'?err.message:'Não foi possível acessar as equipes. Verifique a conexão, a sessão e a instalação do SQL OCF-04.';
   }finally{if(token===seq){busy=false;controls();}}
  }
  function edit(e={area:'LEG',membros:[],competencias:[]}){
@@ -178,12 +179,158 @@
   }catch(err){
    if(token===seq){
     if(!$('[data-return]'))render();
-    msg.textContent=err.code==='P0001'?err.message:'Falha na gestão de dispositivos. Verifique a instalação OCF-03 e atualize a lista antes de repetir.';
+    msg.textContent=err.code==='P0001'?err.message:'Falha na gestão de dispositivos. Verifique a instalação OCF-04 e atualize a lista antes de repetir.';
    }
   }finally{if(token===seq){busy=false;controls();dialog.scrollTop=0;}}
  }
  let expireCode;
  $('[data-devices]').onclick=()=>devices();
+ const types={...skills.LEG,...skills.EXT,IRR:'Acompanhamento de irregularidade'};
+ const displayDate=d=>d?d.split('-').reverse().join('/'):'A definir';
+ const resources={FOTO:'Fotografia',DOC:'Documento',GPS:'Localização'};
+ let agenda;
+ const sourceFor=a=>agenda.fontes.find(f=>f.origem===a.origem);
+ const enabled=f=>f.tipo!=='INV'||f.modalidade==='IN_LOCO';
+ function showDelivery(r){
+  const pane=document.createElement('article'),values=r.respostas;
+  function line(key,value){
+   const p=document.createElement('p'),name=document.createElement('strong');
+   name.textContent=key;p.append(name,document.createElement('br'),String(value??'—'));p.style.whiteSpace='pre-wrap';pane.append(p);
+  }
+  const back=document.createElement('button');back.textContent='Voltar à agenda';back.onclick=showAgenda;pane.append(back);
+  line('Entrega para conferência',types[r.tipo]+' · '+date(r.enviado));
+  line('Identificação do autor',r.autor);
+  if(!r.modelo)line('Atenção','A origem foi alterada. Confira as respostas pelos identificadores antes de prosseguir.');
+  const translate=v=>String(v).replaceAll('_',' ');
+  const names={data_visita:'Data da visita',cod_inep:'INEP/MEC',irregularidades:'Irregularidades',prazo_dias:'Prazo em dias',prazo_regularizacao:'Data limite',ciente_nome:'Representante',ciente_funcao:'Função',declaracao_ciencia:'Declaração de ciência',acordo_firmado:'Acordo',resultado_global:'Conclusão',relatorio_tecnico:'Relatório técnico'};
+  for(const [k,label] of Object.entries(names)){
+   const v=values[k];if(v)line(label,Array.isArray(v)?v.map(translate).join('\n'):k==='resultado_global'?translate(v):k.startsWith('data_')||k==='prazo_regularizacao'?displayDate(v):v);
+  }
+  for(const x of r.modelo?.itens||Object.keys(values.itens||{}).map(id=>({id}))){
+   const y=values.itens[x.id];
+   line([x.grupo,x.codigo||x.id,x.descricao].filter(Boolean).join(' · '),
+   [translate(y.status),y.observacao&&'Observação · '+y.observacao,y.orientacao&&'Orientação · '+y.orientacao].filter(Boolean).join('\n'));
+  }
+  main.replaceChildren(pane);
+ }
+ async function schedule(p_dados=null){
+  if(busy||!data)return;
+  const token=++seq;
+  editing=busy=true;controls();msg.textContent='Consultando atribuições…';
+  try{
+   const {data:r,error}=await window.SIGEE_SUPABASE_CLIENT.rpc('sigee_ocf05_admin',{p_nte:Number(nte.value),p_dados});
+   if(token!==seq)return;
+   if(error)throw error;
+   msg.textContent='';
+   if(p_dados?.acao==='entrega'){showDelivery(r);}else if(p_dados?.acao==='historico'){
+    msg.textContent=r.map(x=>date(x.em)+' · v'+x.versao+' · '+x.evento+' · '+x.autor+(x.motivo?' · '+x.motivo:'')).join('\n')||'Sem eventos.';
+   }else{agenda=r;showAgenda();}
+  }catch(err){
+   if(token===seq){
+    if(!agenda)render();
+    msg.textContent=err.code==='P0001'?err.message:'Confira a instalação da OCF-05 e atualize a agenda.';
+    if(p_dados?.tipo==='FIS'&&err.code==='P0001'&&err.message.includes('Checklist incompleto')&&/^IRR-[0-9]+$/.test(p_dados.origem)){
+     const prepare=document.createElement('button');prepare.textContent='Preparar requisitos pelo SIGEE';
+     prepare.onclick=async()=>{
+      if(!confirm('Solicitar ao módulo de Legalização os requisitos da irregularidade vinculada?'))return;
+      prepare.disabled=true;main.inert=true;
+      try{
+       await window.SIGEE_LEGALIZACAO_SERVICE.garantirChecklistIrregularidade(p_dados.origem.slice(4));
+       if(token===seq)msg.textContent='Preparação solicitada. Confirme novamente a distribuição para validar os itens.';
+      }catch{if(token===seq)msg.textContent='Revise a parametrização da oferta e as permissões no módulo Legalização.';}
+      finally{if(token===seq)main.inert=false;}
+     };
+     msg.append(document.createElement('br'),prepare);
+    }
+   }
+  }finally{if(token===seq){busy=false;controls();dialog.scrollTop=0;}}
+ }
+ function showAgenda(){
+  const active=agenda.tarefas.filter(a=>a.estado!=='CANCELADA');
+  const pending=agenda.fontes.filter(f=>enabled(f)&&!active.some(a=>a.origem===f.origem||(f.acervo&&a.acervo===f.acervo)));
+  const blocked=agenda.fontes.filter(f=>!enabled(f));
+  main.innerHTML=`<div class="bar"><h2>Agenda e distribuição</h2><button data-return>Equipes</button><button data-refresh>Atualizar agenda</button></div>
+   <p>${pending.length} disponíveis · ${active.filter(a=>!a.enviado&&a.vigente).length} vigentes · ${active.filter(a=>a.enviado).length} em conferência · ${active.filter(a=>!a.enviado&&a.vigente&&a.prazo<agenda.hoje).length} em atraso · ${active.filter(a=>!a.vigente).length} para revisão</p>
+   <form><label>Procedimento de origem<select name="origem" required><option value="">Selecione uma atividade</option>
+   ${pending.map(f=>`<option value="${esc(f.origem)}">${esc(f.escola)} · ${types[f.tipo]} · ${esc(f.origem)} · ${displayDate(f.dia)}</option>`).join('')}</select></label>
+   <button type="submit">Distribuir atividade</button></form>
+   ${blocked.length?`<details><summary>Inventários sem liberação móvel (${blocked.length})</summary>${blocked.map(f=>`<p>${esc(f.escola)} · ${f.modalidade==='INTERNO'?'Interno (NTE)':'Modalidade pendente'}</p>`).join('')}</details>`:''}
+   <p>Altere a data das inspeções regulatórias e das visitas de Extintas no procedimento de origem. Depois, revise a distribuição.</p><div class="cards"></div>`;
+  $('[data-return]').onclick=()=>{agenda=null;msg.textContent='';render();};
+  $('[data-refresh]').onclick=()=>schedule();
+  $('form').onsubmit=ev=>{ev.preventDefault();assign(agenda.fontes.find(f=>f.origem===ev.target.elements.origem.value));};
+  for(const a of agenda.tarefas){
+   const f=sourceFor(a),card=document.createElement('article'),cancelled=a.estado==='CANCELADA';
+   const status=a.enviado?'Em conferência':cancelled?'Cancelada':!a.vigente?'Revisar vínculo':a.rascunho?'Rascunho':a.estado==='INICIADA'?'Em execução':'Atribuída';
+   card.innerHTML=`<small>${status} · ${esc(a.origem)} · v${a.versao}</small><h2>${esc(f?.escola||'Origem indisponível')}</h2>
+   <p>${a.tipos.map(t=>types[t]).join(' + ')}</p>
+   <p>${displayDate(a.dia)} · Prazo ${displayDate(a.prazo)} ${!a.enviado&&!cancelled&&a.vigente&&a.prazo<agenda.hoje?'· Em atraso':''}</p>
+   <p>${esc(data.equipes.find(e=>e.id===a.equipe)?.nome)} · ${esc(people[a.principal]||'Revisar responsável')}</p>
+   <p>Recebimentos · ${a.recebidos} de ${a.membros.length}</p><div class="bar"></div>`;
+   const action=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;card.querySelector('.bar').append(b);};
+   action('Histórico',()=>schedule({acao:'historico',id:a.id}));
+   if(a.enviado)action('Ver entrega',()=>schedule({acao:'entrega',id:a.id}));
+   else if(!cancelled){
+    if(f&&enabled(f))action('Revisar e redistribuir',()=>assign(f,a));
+    action('Cancelar atribuição',()=>{
+     const motivo=prompt('Justifique o cancelamento da atribuição. O procedimento de origem será preservado.');
+     if(motivo?.trim())schedule({acao:'cancelar',id:a.id,versao:a.versao,motivo});
+    });
+   }
+   $('.cards').append(card);
+  }
+ }
+ function assign(f,a={}){
+  msg.textContent='';dialog.scrollTop=0;
+  const combos=agenda.fontes.filter(i=>f.tipo==='SUS'&&i.tipo==='INV'&&enabled(i)&&i.dia===f.dia&&i.referencia.split('/')[0]===f.referencia.split('/')[0]);
+  main.innerHTML=`<form><h2>${esc(f.escola)}</h2><p>${types[f.tipo]} · ${esc(f.origem)}${f.tipo==='INV'?' · In loco':''}</p>
+   ${f.tipo==='IRR'?'<label>Atividade<select name="tipo" required><option value="">Selecione</option><option value="FIS">Fiscalização</option><option value="ORI">Visita de orientação</option></select></label>':''}
+   ${f.tipo==='SUS'?`<label>Escopo<select name="acervo"><option value="">Apenas visita</option>${combos.map(i=>`<option value="${esc(i.acervo)}">Visita + inventário in loco · ${esc(i.origem)}</option>`).join('')}</select></label><p>Somente inventários in loco da mesma escola e data são elegíveis.</p>`:''}
+   <label>Data programada<input name="dia" type="date" required value="${f.dia||a.dia||''}" ${f.dia?'readonly':''}></label>
+   <label>Prazo de execução<input name="prazo" type="date" required value="${a.prazo||f.dia||''}"></label>
+   <label>Endereço<input name="local_visita" required maxlength="300" value="${esc(a.local_visita||f.endereco)}"></label>
+   <label>Equipe<select name="equipe" required></select></label>
+   <label>Destinatários<select name="modo">${options({IND:'Um técnico',GRUPO:'Técnicos selecionados',EQUIPE:'Equipe inteira'})}</select></label>
+   <div data-members></div><label>Responsável principal<select required name="principal"></select></label>
+   <fieldset><legend>Recursos autorizados para a execução</legend>${checks(resources,'recursos',a.recursos||[])}</fieldset>
+   <label>Orientações<textarea name="orientacoes" rows="3" maxlength="1500" style="display:block;width:100%;border:1px solid #9ab2cb">${esc(a.orientacoes)}</textarea></label>
+   ${a.id?'<label>Justificativa da revisão<input name="motivo" required maxlength="500"></label>':''}
+   <div class="bar"><button type="button" data-back>Voltar</button><button type="submit">Confirmar distribuição</button></div></form>`;
+  const form=$('form'),x=form.elements;
+  if(x.tipo)x.tipo.value=a.tipos?.[0]||'';
+  if(x.acervo&&combos.some(i=>i.acervo===a.acervo))x.acervo.value=a.acervo;
+  x.modo.value=a.modo||'IND';
+  function members(){
+   const group=data.equipes.find(e=>e.id===x.equipe.value);
+   const names=Object.fromEntries((group?.membros||[]).filter(id=>people[id]).map(id=>[id,people[id]]));
+   const list=$('[data-members]');
+   list.innerHTML=x.modo.value==='GRUPO'?checks(names,'membros',a.membros||[]):'';
+   const principal=()=>{
+    const ids=x.modo.value==='GRUPO'?new FormData(form).getAll('membros'):Object.keys(names);
+    const old=x.principal.value||a.principal;
+    x.principal.innerHTML='<option value="">Selecione</option>'+options(Object.fromEntries(ids.map(id=>[id,names[id]])));
+    if(ids.includes(old))x.principal.value=old;
+   };
+   list.onchange=principal;principal();
+  }
+  function teams(){
+   const available=data.equipes.filter(e=>e.ativa&&e.competencias.includes(x.tipo?.value||f.tipo)&&(!x.acervo?.value||e.competencias.includes('INV')));
+   x.equipe.innerHTML='<option value="">Selecione uma equipe habilitada</option>'+options(Object.fromEntries(available.map(e=>[e.id,e.nome])));
+   if(available.some(e=>e.id===a.equipe))x.equipe.value=a.equipe;
+   members();
+  }
+  if(x.tipo)x.tipo.onchange=teams;
+  if(x.acervo)x.acervo.onchange=teams;
+  x.modo.onchange=x.equipe.onchange=members;teams();
+  $('[data-back]').onclick=()=>{msg.textContent='';showAgenda();};
+  form.onsubmit=ev=>{
+   ev.preventDefault();const fd=new FormData(form),d=Object.fromEntries(fd);
+   d.membros=d.modo==='IND'?[d.principal]:d.modo==='GRUPO'?fd.getAll('membros'):data.equipes.find(e=>e.id===d.equipe).membros;
+   d.recursos=fd.getAll('recursos');d.ref_inv=combos.find(i=>i.acervo===d.acervo)?.referencia;
+   schedule({...d,id:a.id,versao:a.versao,origem:f.origem,referencia:f.referencia,acao:a.id?'alterar':'criar'});
+  };
+ }
+ $('[data-agenda]').onclick=()=>schedule();
  open.onclick=()=>{
   const u=user();master=u?.perfil==='Master';
   const n=Number(u?.nte_id);
