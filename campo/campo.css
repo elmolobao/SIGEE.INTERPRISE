@@ -29,3 +29,8 @@ nav [aria-pressed=true]{background:#006761;color:white}
 .legTitle{top:0;border-bottom:2px solid #eab844}.legTitle h2{font-size:18px;margin:5px 0}.legTitle p,.legNotice{font-size:14px;margin:2px 0}.legNotice{color:#006761;font-weight:650}
 .legActions{bottom:0;display:flex;gap:6px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
 .legActions button{font-size:14px;padding:8px;flex:1}.legActions button:first-child{color:#104d86;background:#edf4fb}.legActions button:last-child{background:#006761}
+.legCampo .removeDoc{color:#922e29;background:#ffefea}
+.legCampo .extTotals{background:#e0f4ee;color:#13594c;border-radius:12px;padding:12px;font-weight:650}
+.legCampo input,.legCampo select,.legCampo textarea{scroll-margin-block:180px 110px;min-width:0}
+.legCampo input[type=date]{display:block;appearance:none}
+.legCampo [hidden]{display:none!important}
