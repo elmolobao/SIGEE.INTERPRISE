@@ -1000,7 +1000,7 @@ async function carregarContadoresRegulatorios(){
   const tarefas=[
     ['credenciamento',async()=>{const l=await svc.listarProcessosRegulatorios();return (l||[]).filter(p=>!encerrado(p)&&!etapasPosteriores.has(upper(p.etapa_atual))).length;}],
     ['ofertas',async()=>{const l=await svc.listarProcessosOfertaRegulatorios();return (l||[]).filter(p=>!encerrado(p)).length;}],
-    ['inspecao',async()=>{const l=await svc.listarInspecoesRegulatorias();return (l||[]).filter(x=>!['CONCLUIDA','CANCELADA'].includes(upper(x.status))&&!encerrado(x.processo)&&!['AGUARDANDO_PUBLICACAO','PUBLICADO','CREDENCIAMENTO_CONCLUIDO'].includes(upper(x.processo?.etapa_atual))).length;}],
+    ['inspecao',async()=>{const l=await svc.listarInspecoesRegulatorias();return (l||[]).filter(x=>!['CONCLUIDA','CANCELADA','EXCLUIDA'].includes(upper(x.status))&&!encerrado(x.processo)&&!['AGUARDANDO_PUBLICACAO','PUBLICADO','CREDENCIAMENTO_CONCLUIDO'].includes(upper(x.processo?.etapa_atual))).length;}],
     ['carimbos',async()=>{const l=await svc.listarCarimbosRegulatorios();return (l||[]).length;}],
     ['alteracao',async()=>{const l=await svc.listarAlteracoesCadastrais();return (l||[]).filter(p=>!encerrado(p)&&upper(p.etapa_atual)!=='AGUARDANDO_PUBLICACAO').length;}],
     ['descredenciamento',async()=>{const l=await svc.listarDescredenciamentosRegulatorios();return (l||[]).filter(p=>!encerrado(p)).length;}],
