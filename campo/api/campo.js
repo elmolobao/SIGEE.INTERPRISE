@@ -59,7 +59,7 @@ module.exports=async(req,res)=>{
    if(!session?.jwt||session.fp!==fingerprint)return deny();
   }else return deny();
   const payload={p_evento:b.action==='consultar'?(b.evento??null):null,p_servidor:secret,p_desafio:proof.id,p_chave:fingerprint,p_codigo:b.action==='entrar'&&b.code?String(b.code):null};
-  const result=await supa('/rest/v1/rpc/sigee_ocf05_acesso',payload,session.jwt);
+  const result=await supa('/rest/v1/rpc/sigee_ocf06_acesso',payload,session.jwt);
   if(!result?.ok){cookie('',0);return deny();}
   if(b.action==='entrar'){
    const value=seal(session);
