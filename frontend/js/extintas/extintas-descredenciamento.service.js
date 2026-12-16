@@ -347,8 +347,15 @@ async function agendarAtividade(chamadoId,p){
   if(tipo==='RECOLHIMENTO_ACERVO'&&!['ORIENTACAO','VISITA_PREVENTIVA','RECOLHIMENTO'].includes(fase))throw new Error('Informe a fase da ação de recolhimento.');
   if(!p.inicio)throw new Error('Informe a data e hora da atividade.');
   
+  // Campos datetime-local da programação representam hora da Bahia.
+  const horaBahia=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)?v+':00-03:00':v;
+  p={...p,inicio:horaBahia(p.inicio),fim:horaBahia(p.fim)};
   const faseLabel={ORIENTACAO:'Orientação',VISITA_PREVENTIVA:'Visita preventiva',RECOLHIMENTO:'Recolhimento'}[fase];
   const row={tipo,titulo:(tipo==='RECOLHIMENTO_ACERVO'?`${faseLabel} de acervo — `:'Inspeção de suspeita de extinção — ')+c.escola_nome,inicio:p.inicio,fim:p.fim||p.inicio,modalidade:'PRESENCIAL',local:p.local||null,motivo:p.motivo||null,objetivo:tipo==='RECOLHIMENTO_ACERVO'?`${faseLabel} vinculada ao mesmo registro de recolhimento de acervo.`:'Constatar a desativação da instituição e tentar localizar/recuperar o acervo escolar.',situacao:'AGENDADO',prioridade:p.prioridade||'NORMAL',observacoes:p.observacoes||null,comunicar_ntes:true,ntes:[Number(c.nte_id)].filter(Boolean),dominio:'ESCOLAS_EXTINTAS',escola_id:c.escola_id||null,chamado_extintas_id:c.id,recolhimento_id:a.id||null,fase_recolhimento:fase||null,legalizacao_processo_id:c.legalizacao_processo_id||null,numero_sei:c.numero_sei||c.numero_sei_compulsorio||null,criado_por_id:u.id||null,criado_por_nome:u.nome||u.name||'',criado_por_email:String(u.email||'').toLowerCase()||null,tecnico_id:String(u.id||'')||null,tecnico_nome:u.nome||u.name||u.email||null,updated_at:new Date().toISOString()};
+  if(tipo==='RECOLHIMENTO_ACERVO'&&fase==='RECOLHIMENTO'){
+    if(!['IN_LOCO','INTERNO'].includes(p.ocf_modalidade))throw new Error('Informe a modalidade do inventário.');
+    row.ocf_modalidade=p.ocf_modalidade;row.ocf_justificativa=p.ocf_justificativa||null;
+  }
   if(tipo==='INSPECAO_SUSPEITA_EXTINCAO'){
     const ant=await C().from('gt_agenda').select('id').eq('chamado_extintas_id',c.id).eq('tipo',tipo).eq('situacao','AGENDADO').order('created_at',{ascending:false}).limit(20);
     if(ant.error)throw ant.error;
