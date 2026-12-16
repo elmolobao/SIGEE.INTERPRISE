@@ -34,3 +34,9 @@ nav [aria-pressed=true]{background:#006761;color:white}
 .legCampo input,.legCampo select,.legCampo textarea{scroll-margin-block:180px 110px;min-width:0}
 .legCampo input[type=date]{display:block;appearance:none}
 .legCampo [hidden]{display:none!important}
+.legCampo .proof{border-top:2px solid #137467;margin-top:20px}
+.proof button{margin-top:6px}
+.proof button:disabled{cursor:default}
+.proofItem{border:1px solid #b8d1da;border-radius:12px;padding:14px;margin:10px 0;background:#f3f8fa}
+.proofItem button{background:#e1edf8;color:#124878}
+.proofItem button:last-child{background:#fdebe7;color:#822f26}

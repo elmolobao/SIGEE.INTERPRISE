@@ -31,6 +31,121 @@ async function post(action,params={}){
 const statusLabels={PENDENTE:'Pendente',NAO_APRESENTADO:'Não apresentado',APRESENTADO:'Apresentado',EM_ANALISE:'Em análise',CONFORME:'Conforme',NAO_CONFORME:'Não conforme',NAO_SE_APLICA:'Não se aplica'};
 const irregular={"AUTORIZACAO_VENCIDA_EF1": "Autorização vencida do Ensino Fundamental I", "AUTORIZACAO_VENCIDA_EF2": "Autorização vencida do Ensino Fundamental II", "AUTORIZACAO_VENCIDA_EM": "Autorização vencida do Ensino Médio", "OFERTA_SEM_AUTORIZACAO_EF1": "Oferta de Ensino Fundamental I sem autorização", "OFERTA_SEM_AUTORIZACAO_EF2": "Oferta de Ensino Fundamental II sem autorização", "OFERTA_SEM_AUTORIZACAO_EM": "Oferta de Ensino Médio sem autorização", "UNIDADE_FILIAL_SEM_AUTORIZACAO_CREDENCIAMENTO": "Unidade de Ensino (filial) sem autorização/credenciamento"};
 const conclusions={FAVORAVEL:'Favorável',FAVORAVEL_COM_RESSALVAS:'Favorável com ressalvas',DESFAVORAVEL:'Desfavorável'};
+async function downloadEvidence(data){
+ const bytes=Uint8Array.from(atob(data.arquivo),x=>x.charCodeAt(0));
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(hash!==data.resumo)throw Error('Falha de integridade');
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+ const a=document.createElement('a');a.href=url;a.download='SIGEE-'+hash.slice(0,16)+(data.tipo==='FOTO'?'.jpg':'.pdf');
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+const evidenceActions=['ANEXAR','LER_ANEXO','REMOVER_ANEXO'];
+function setupEvidence(ctx,m,add,fields,review){
+ const {task,dialog}=ctx;
+ const allowed=task.recursos||[];
+ if(!allowed.length)return;
+ const panel=add(dialog,'section',null,'proof');
+ dialog.insertBefore(panel,review);
+ add(panel,'h3','Evidências da atividade');
+ const help=add(panel,'p','Salve o rascunho para atualizar os itens disponíveis. Até 10 evidências por versão.');
+ const controls=add(panel,'fieldset');
+ const label=add(controls,'label','Vincular a');
+ const target=add(label,'select');target.name='alvo';
+ const desc=add(controls,'label','Descrição opcional');
+ const note=add(desc,'textarea');note.maxLength=500;note.rows=2;
+ const message=add(panel,'p');message.setAttribute('role','status');
+ const items=add(panel,'div');
+ const names={FOTO:'Foto',DOC:'Documento PDF',GPS:'Localização'};
+ const action=(root,label,fn)=>{const button=add(root,'button',label);button.type='button';button.onclick=fn;return button;};
+ function send(data){
+  if(editing!==ctx||busy)return;
+  if(data.acao==='ANEXAR'&&(ctx.dirty||!ctx.rev)){message.textContent='Salve as alterações antes de anexar.';return;}
+  message.textContent='Verificando evidência…';
+  return access(false,{id:task.id,versao:task.versao,revisao:ctx.rev,assinatura:m.assinatura,...data});
+ }
+ function display(root,edit){
+  for(const e of ctx.anexos||[]){
+   const entry=add(root,'div',null,'proofItem');
+   add(entry,'strong',names[e.tipo]+' · '+e.titulo);
+   if(e.nota)add(entry,'p',e.nota);
+   const g=e.localizacao;
+   add(entry,'small',new Date(e.criado).toLocaleString('pt-BR')+' · '+(g?g.latitude+', '+g.longitude+' (± '+g.precisao+' m)':Math.ceil(e.bytes/1024)+' KiB'));
+   if(edit){
+    if(!g)action(entry,'Baixar',()=>send({acao:'LER_ANEXO',evidencia:e.id}));
+    action(entry,'Remover',()=>{if(confirm('Remover esta evidência do rascunho?'))send({acao:'REMOVER_ANEXO',evidencia:e.id});});
+   }
+  }
+ }
+ ctx.evidenceReview=()=>{
+  panel.hidden=true;
+  if(ctx.anexos?.length){add(review,'h3','Evidências vinculadas');display(review,false);}
+ };
+ ctx.syncProof=()=>{
+  panel.hidden=fields.hidden;controls.disabled=!ctx.rev||ctx.dirty||ctx.processing||ctx.anexos?.length>=10;
+  help.textContent=ctx.dirty||!ctx.rev?'Salve o rascunho antes de anexar.':(ctx.anexos?.length||0)+' de 10 evidências · Fotos e PDFs até 2 MiB cada.';
+ };
+ ctx.refreshProof=(data,event)=>{
+  if(data.aviso){message.textContent=data.aviso;return;}
+  ctx.anexos=data.anexos||[];
+  const prev=target.value;
+  target.replaceChildren(...Object.entries(data.alvos||{geral:'Atividade geral'}).map(([key,text])=>new Option(text,key)));
+  target.value=data.alvos?.[prev]?prev:'geral';
+  items.replaceChildren();display(items,true);
+  if(event.acao==='ANEXAR'){note.value='';message.textContent='Evidência vinculada.';}
+  if(event.acao==='REMOVER_ANEXO')message.textContent='Evidência removida.';
+  if(event.acao==='LER_ANEXO')downloadEvidence(data).then(()=>message.textContent='Integridade verificada.').catch(()=>message.textContent='Falha na verificação do arquivo.');
+  ctx.syncProof();
+ };
+ async function prepare(kind,process){
+  if(busy||ctx.processing||ctx.dirty||!ctx.rev)return;
+  const alvo=target.value,nota=note.value.trim();
+  ctx.processing=true;ctx.syncProof();message.textContent='Preparando…';
+  try{
+   const extra=await process();
+   if(editing!==ctx)return;
+   if(!extra){message.textContent='Inclusão cancelada.';return;}
+   if(busy){message.textContent='Aguarde a atualização e tente novamente.';return;}
+   await send({acao:'ANEXAR',tipo:kind,alvo,nota,...extra});
+  }catch(err){message.textContent=err.message||'Não foi possível incluir a evidência.';}
+  finally{ctx.processing=false;ctx.syncProof();}
+ }
+ async function fileData(file,kind){
+  if(!file)return;
+  let blob=file;
+  if(kind==='FOTO'){
+   if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>20971520)throw Error('Selecione JPEG, PNG ou WebP de até 20 MiB.');
+   const image=await createImageBitmap(file);
+   const factor=Math.min(1,1920/Math.max(image.width,image.height));
+   const canvas=document.createElement('canvas');
+   canvas.width=Math.max(1,Math.round(image.width*factor));canvas.height=Math.max(1,Math.round(image.height*factor));
+   const g=canvas.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,canvas.width,canvas.height);g.drawImage(image,0,0,canvas.width,canvas.height);image.close();
+   for(const quality of [.88,.75,.6]){
+    blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+    if(blob&&blob.size<=2097152)break;
+   }
+  }else if(await file.slice(0,5).text()!=='%PDF-')throw Error('Selecione um documento PDF.');
+  if(!blob||blob.size>2097152)throw Error('O arquivo excede 2 MiB.');
+  const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Falha ao ler arquivo.'));reader.readAsDataURL(blob);});
+  return {arquivo:encoded.split(',')[1]};
+ }
+ function picker(kind,text,capture=false){
+  const input=add(controls,'input');input.type='file';input.hidden=true;
+  input.accept=kind==='FOTO'?'image/jpeg,image/png,image/webp':'application/pdf';
+  if(capture)input.setAttribute('capture','environment');
+  input.onchange=()=>{const f=input.files[0];input.value='';if(f)prepare(kind,()=>fileData(f,kind));};
+  action(controls,text,()=>input.click());
+ }
+ if(allowed.includes('FOTO')){picker('FOTO','Usar câmera',true);picker('FOTO','Escolher foto');}
+ if(allowed.includes('DOC'))picker('DOC','Anexar PDF');
+ if(allowed.includes('GPS'))action(controls,'Registrar localização',()=>prepare('GPS',async()=>{
+  if(!navigator.geolocation)throw Error('Localização indisponível neste navegador.');
+  if(!confirm('Consultar e vincular a localização atual a este item?'))return;
+  const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,()=>reject(Error('Posição indisponível ou permissão negada.')),{maximumAge:0,enableHighAccuracy:true,timeout:15000}));
+  return {latitude:p.coords.latitude,longitude:p.coords.longitude,precisao:p.coords.accuracy};
+ }));
+ ctx.syncProof();
+}
+
 let editing=null;
 function disposeEditor(){
  if(!editing)return;
@@ -38,15 +153,19 @@ function disposeEditor(){
 }
 function legalResult(data,event){
  if(editing&&!data.tarefas.some(a=>a.id===editing.task.id&&a.versao===editing.task.versao&&a.principal&&!a.enviado))disposeEditor();
+ if(event&&editing&&evidenceActions.includes(event.acao)){
+  if(!data.aviso&&data.rev_anexos)editing.rev=data.rev_anexos;
+  editing.refreshProof?.(data,event);return;
+ }
  if(!event||!['ABRIR','SALVAR','ENVIAR'].includes(event.acao))return;
  if(data.aviso){if(editing){editing.continueAfterSave=false;editing.message.textContent=data.aviso;}return;}
  if(data.coleta?.enviado){disposeEditor();notice.textContent='Entrega registrada para conferência.';return;}
  if(event.acao==='ABRIR'){
   const task=data.tarefas.find(a=>a.id===event.id);
-  if(data.coleta?.modelo&&task)openEditor(task,data.coleta);
+  if(data.coleta?.modelo&&task){openEditor(task,data.coleta);editing.refreshProof?.(data,event);}
  }else if(editing&&data.coleta){
   editing.rev=data.coleta.revisao;
-  editing.dirty=false;editing.message.textContent='Rascunho salvo · revisão '+editing.rev;
+  editing.dirty=false;editing.refreshProof?.(data,event);editing.message.textContent='Rascunho salvo · revisão '+editing.rev;
  }
 }
 const extVisitLabels={escola_localizada:'Escola localizada?',desativacao_constatada:'Instituição desativada?',responsavel_localizado:'Responsável ou mantenedor localizado?',acervo_localizado:'Acervo localizado?',acervo_recuperado:'Acervo recuperado na diligência?'};
@@ -261,7 +380,7 @@ function openEditor(task,c){
   access(false,{acao,id:task.id,versao:task.versao,revisao:ctx.rev,assinatura:m.assinatura,respostas});
  }
  function close(){
-  if(!busy&&(!ctx.dirty||confirm('Sair sem salvar as últimas alterações?')))disposeEditor();
+  if(!busy&&!ctx.processing&&(!ctx.dirty||confirm('Sair sem salvar as últimas alterações?')))disposeEditor();
  }
  dialog.oncancel=e=>{e.preventDefault();close();};
  function button(label,fn){
@@ -271,6 +390,7 @@ function openEditor(task,c){
   foot.replaceChildren();button('Voltar',close);button('Salvar rascunho',()=>submit('SALVAR'));button('Revisar',preview);
  }
  function preview(){
+  if(ctx.processing){ctx.message.textContent='Aguarde a evidência.';return;}
   if(busy||!fields.reportValidity())return;
   if(ext?.hasInv&&(!ctx.rev||ctx.dirty)){ctx.continueAfterSave=true;submit('SALVAR');return;}
   const values=collect();
@@ -285,13 +405,14 @@ function openEditor(task,c){
    if(input.name.startsWith('s')&&input.closest('fieldset'))add(review,'h3',input.closest('fieldset').querySelector('legend').textContent);
    if(input.value){add(review,'strong',label);add(review,'p',input.selectedOptions?.[0]?.textContent||(input.type==='date'?dateBR(input.value):input.value));}
   }
+  ctx.evidenceReview?.();
   add(review,'p','Depois do envio, a coleta ficará bloqueada para conferência. O procedimento administrativo permanecerá aberto.');
   fields.hidden=true;review.hidden=false;foot.replaceChildren();dialog.scrollTop=0;
-  button('Corrigir',()=>{fields.hidden=false;review.hidden=true;actions();dialog.scrollTop=0;});
+  button('Corrigir',()=>{fields.hidden=false;review.hidden=true;ctx.syncProof?.();actions();dialog.scrollTop=0;});
   button('Enviar para conferência',()=>submit('ENVIAR'));
  }
- fields.oninput=()=>{change();ctx.dirty=true;ctx.message.textContent='Alterações ainda não salvas';clearTimeout(ctx.timer);ctx.timer=setTimeout(()=>{if(editing===ctx&&!fields.hidden)submit('SALVAR');},4000);};
- ctx.preview=preview;change();actions();dialog.showModal();
+ fields.oninput=()=>{change();ctx.dirty=true;ctx.syncProof?.();ctx.message.textContent='Alterações ainda não salvas';clearTimeout(ctx.timer);ctx.timer=setTimeout(()=>{if(editing===ctx&&!fields.hidden)submit('SALVAR');},4000);};
+ setupEvidence(ctx,m,add,fields,review);ctx.preview=preview;change();actions();dialog.showModal();
 }
 
 function localExit(text=''){
@@ -374,9 +495,9 @@ async function access(login=false,evento=null){
   $('#login').hidden=true;$('#painel').hidden=false;notice.textContent=data.aviso||'';draw();
  }catch(err){
   if(token!==epoch)return;
-  if(editing)editing.continueAfterSave=false;
+  if(editing){editing.continueAfterSave=false;if(evidenceActions.includes(evento?.acao))editing.refreshProof?.({aviso:err.message==='422'?'Formato rejeitado. Confira o PDF ou escolha outra foto.':'Falha no envio. Confira a conexão e reabra o rascunho.'},evento);}
   if(editing&&err.message!=='403'){
-   editing.message.textContent=err.message==='413'?'O formulário excede o limite de envio. Revise os textos.':'Falha de conexão ou envio. Confira a rede e tente novamente.';return;
+   editing.message.textContent=err.message==='422'?'Arquivo não aceito. Verifique o formato.':err.message==='413'?'O formulário excede o limite de envio. Revise os textos.':'Falha de conexão ou envio. Confira a rede e tente novamente.';return;
   }
   const message=err.message==='503'?'Serviço indisponível. Verifique a configuração da aplicação.':
    err.message==='403'?(login?'Acesso recusado. Confira credenciais, código e autorização com o NTE.':profile?'Sessão encerrada. Confira a autorização do aparelho.':''):
