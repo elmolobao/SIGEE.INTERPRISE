@@ -198,9 +198,26 @@
    name.textContent=key;p.append(name,document.createElement('br'),String(value??'—'));p.style.whiteSpace='pre-wrap';pane.append(p);
   }
   const back=document.createElement('button');back.textContent='Voltar à agenda';back.onclick=showAgenda;pane.append(back);
-  line('Entrega para conferência',types[r.tipo]+' · '+date(r.enviado));
+  line('Entrega para conferência',(r.tipos||[r.tipo]).map(k=>types[k]).join(' + ')+' · '+date(r.enviado));
   line('Identificação do autor',r.autor);
   if(!r.modelo)line('Atenção','A origem foi alterada. Confira as respostas pelos identificadores antes de prosseguir.');
+  if(['SUS','INV'].includes(r.tipo)){
+   const titles={data_visita:'Data da atividade',escola_localizada:'Escola localizada',desativacao_constatada:'Instituição desativada',responsavel_localizado:'Responsável localizado',acervo_localizado:'Acervo localizado',acervo_recuperado:'Acervo recuperado',contato_nome:'Nome do responsável',contato_telefone:'Telefone',contato_email:'E-mail',prazo_legalizacao:'Prazo para providências',contato_observacoes:'Observações do contato',evidencias:'Diligências e evidências',relatorio:'Relatório técnico'};
+   const words={NAO:'Não',SIM:'Sim',PARCIALMENTE:'Parcialmente',COMPLETO:'Completo',INCOMPLETO:'Incompleto',NAO_ENTREGUE:'Não entregue',COM_AVARIA:'Com avaria'};
+   for(const [key,label] of Object.entries(titles)){
+    const val=values[key];if(val)line(label,['data_visita','prazo_legalizacao'].includes(key)?displayDate(val):['SIM','NAO'].includes(val)?words[val]:val);
+   }
+   if(values.documentos){
+    line('Inventário in loco',Object.entries(values.totais).map(([k,v])=>k+' · '+v).join(' | '));
+    for(const doc of values.documentos){
+     if(doc.retirar){line(doc.descricao,'Retirada solicitada para conferência');continue;}
+     line(doc.descricao+(doc.obrigatorio?' · Obrigatório':doc.id.startsWith('novo-')?' · Novo':''),[words[doc.condicao],doc.condicao==='NAO_ENTREGUE'?null:doc.tipo_acondicionamento+' · '+doc.quantidade_unidades,doc.observacao].filter(Boolean).join('\n'));
+    }
+    const questions=["1. O acervo recolhido estava devidamente organizado por ordem alfabética?", "2. Foram disponibilizados os prontuários dos alunos?", "3. Foram disponibilizados diários de classe?", "4. Foram disponibilizadas Atas de Resultados Finais?", "5. O estado de conservação do acervo estava satisfatório?", "6. Foi detectada alguma inconformidade ou observação relevante no acervo documental ou no processo de descredenciamento?"];
+    questions.forEach((q,i)=>{const k='diagnostico_item_'+(i+1);line(q,[words[values[k]],values[k+'_detalhe']].filter(Boolean).join('\n'));});
+   }
+   main.replaceChildren(pane);return;
+  }
   const translate=v=>String(v).replaceAll('_',' ');
   const names={data_visita:'Data da visita',cod_inep:'INEP/MEC',irregularidades:'Irregularidades',prazo_dias:'Prazo em dias',prazo_regularizacao:'Data limite',ciente_nome:'Representante',ciente_funcao:'Função',declaracao_ciencia:'Declaração de ciência',acordo_firmado:'Acordo',resultado_global:'Conclusão',relatorio_tecnico:'Relatório técnico'};
   for(const [k,label] of Object.entries(names)){
@@ -218,7 +235,7 @@
   const token=++seq;
   editing=busy=true;controls();msg.textContent='Consultando atribuições…';
   try{
-   const {data:r,error}=await window.SIGEE_SUPABASE_CLIENT.rpc('sigee_ocf05_admin',{p_nte:Number(nte.value),p_dados});
+   const {data:r,error}=await window.SIGEE_SUPABASE_CLIENT.rpc('sigee_ocf06_admin',{p_nte:Number(nte.value),p_dados});
    if(token!==seq)return;
    if(error)throw error;
    msg.textContent='';
@@ -228,7 +245,7 @@
   }catch(err){
    if(token===seq){
     if(!agenda)render();
-    msg.textContent=err.code==='P0001'?err.message:'Confira a instalação da OCF-05 e atualize a agenda.';
+    msg.textContent=err.code==='P0001'?err.message:'Confira a instalação da OCF-06 e atualize a agenda.';
     if(p_dados?.tipo==='FIS'&&err.code==='P0001'&&err.message.includes('Checklist incompleto')&&/^IRR-[0-9]+$/.test(p_dados.origem)){
      const prepare=document.createElement('button');prepare.textContent='Preparar requisitos pelo SIGEE';
      prepare.onclick=async()=>{
