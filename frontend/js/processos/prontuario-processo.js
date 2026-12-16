@@ -20,7 +20,8 @@
     { tipo:'CONFERENCIA', label:'Conferência' },
     { tipo:'ASSINATURA', label:'Assinatura' },
     { tipo:'DEFERIDO', label:'Aguardando Retirada' },
-    { tipo:'RETIRADO', label:'Retirado' }
+    { tipo:'RETIRADO', label:'Retirado' },
+    { tipo:'INDEFERIDO', label:'Indeferido' }
   ]);
 
   const texto = v => v == null ? '' : String(v).trim();
@@ -165,7 +166,7 @@
   }
 
   function iconeEvento(ev) {
-    const tipo = normalizar(ev?.tipo || '');
+    const tipo = etapaOperacionalEvento(ev) === 'INDEFERIDO' ? 'INDEFERIDO' : normalizar(ev?.tipo || '');
     const n = normalizar(`${ev.acao || ''} ${ev.etapa || ''}`);
     if (tipo === 'SOLICITACAO') return '📄';
     if (tipo === 'DOCUMENTO_SOLICITADO') return '📧';
@@ -234,6 +235,7 @@
   }
 
   function tituloEvento(ev) {
+    if (etapaOperacionalEvento(ev) === 'INDEFERIDO') return 'Indeferimento';
     const codigo = normalizar(ev?.acao || ev?.evento || '');
     const titulos = {
       PASTA_RECEBIDA: 'Pasta Recebida',
@@ -301,11 +303,12 @@
     const acaoTexto = normalizar(ev?.acao || ev?.evento || ev?.titulo || '');
     const base = normalizar(`${ev?.etapa || ''} ${ev?.acao || ''} ${ev?.evento || ''} ${ev?.tipo || ''} ${ev?.observacao || ''}`);
 
-    // RC11.3.14 — separação semântica definitiva:
+    // RC11.3.15 — separação semântica definitiva:
     // "Aguardando Retirada" é uma etapa em andamento após deferimento;
     // "Retirado" só existe após evidência efetiva de retirada/entrega.
     // A etapa persistida prevalece sobre palavras soltas do texto do evento.
-    if (/AGUARDANDO RETIRADA|DEFERIDO/.test(etapa)) return 'DEFERIDO';
+    if (etapa === 'INDEFERIDO') return 'INDEFERIDO';
+    if (/^(AGUARDANDO RETIRADA|DEFERIDO)$/.test(etapa)) return 'DEFERIDO';
     if (/^RETIRADO$/.test(etapa)) return 'RETIRADO';
 
     if (ACOES_DESARQUIVAMENTO.includes(acao)
@@ -320,7 +323,7 @@
     if (/DIGITACAO/.test(base)) return 'DIGITACAO';
     if (/CONFERENCIA/.test(base)) return 'CONFERENCIA';
     if (/ASSINATURA/.test(base)) return 'ASSINATURA';
-    if (/INDEFER/.test(base)) return 'OUTROS';
+    if (/INDEFER/.test(base)) return 'INDEFERIDO';
     if (/DEFERID|AGUARDANDO RETIRADA|DISPONIVEL PARA RETIRADA/.test(base)) return 'DEFERIDO';
     if (/DOCUMENTO RETIRADO|RETIRADA (PELO|POR|REGISTRADA|CONCLUIDA)|CONCLUIR RETIRADA|^RETIRADO$/.test(acaoTexto)
       || /DOCUMENTO RETIRADO|RETIRADA (PELO|POR|REGISTRADA|CONCLUIDA)/.test(base)) return 'RETIRADO';
@@ -340,7 +343,7 @@
     const data = dataValida(ev?.created_at || ev?.data || ev?.data_hora);
     const minuto = data ? data.toISOString().slice(0,16) : '';
     return [etapaOperacionalEvento(ev), cicloEvento(ev), codigoAcao(ev), minuto,
-      normalizar(ev?.usuario_nome || ev?.responsavel || ev?.executado_por || '')].join('|');
+      normalizar(ev?.usuario_nome || ev?.responsavel || ev?.executado_por || ''), texto(ev?.observacao || ev?.descricao || ev?.detalhes)].join('|');
   }
 
   function deduplicarEventos(eventos) {
@@ -354,6 +357,7 @@
       }
       const fontes = new Set([...(Array.isArray(atual.fontes) ? atual.fontes : [atual.origem]), ...(Array.isArray(ev.fontes) ? ev.fontes : [ev.origem])].filter(Boolean));
       atual.fontes = [...fontes];
+      atual.registrosAgrupados = [...(atual.registrosAgrupados || [atual.bruto || atual]), ...(ev.registrosAgrupados || [ev.bruto || ev])];
       atual.totalRegistrosAgrupados = Number(atual.totalRegistrosAgrupados || 1) + Number(ev.totalRegistrosAgrupados || 1);
       if (!atual.observacao && ev.observacao) atual.observacao = ev.observacao;
     });
@@ -465,7 +469,7 @@
       grupo.enviadoEm = enviado;
       grupo.responsavel = responsavelDoGrupo(grupo, p);
       grupo.atual = grupo.atual || grupo.etapaTipo === atual;
-      grupo.situacao = grupo.atual ? 'Em andamento' : 'Concluída';
+      grupo.situacao = grupo.etapaTipo === 'INDEFERIDO' ? 'Encerrado' : grupo.atual ? 'Em andamento' : 'Concluída';
       limiteAnterior = dtEnvio || limiteAnterior;
     });
 
@@ -474,7 +478,8 @@
     lista.forEach((grupo, i) => {
       const proxima = lista[i + 1];
       const eventoConclusao = grupo.eventos.find(ev => normalizar(ev?.acao) === 'ETAPA CONCLUIDA' || normalizar(dadosEvento(ev)?.tipo_evento) === 'ETAPA CONCLUIDA');
-      if (grupo.atual) grupo.concluidoEm = null;
+      if (grupo.etapaTipo === 'INDEFERIDO') grupo.concluidoEm = valor(p,'finalizado_em','data_etapa_atual') || grupo.enviadoEm;
+      else if (grupo.atual) grupo.concluidoEm = null;
       else if (eventoConclusao && dataEvento(eventoConclusao)) grupo.concluidoEm = dataEvento(eventoConclusao);
       else if (proxima?.enviadoEm) grupo.concluidoEm = proxima.enviadoEm;
       else {
@@ -572,6 +577,7 @@
       if (window.SIGEE6?.timeline?.carregar) {
         const timeline = await comTimeoutProntuario(window.SIGEE6.timeline.carregar(p.id, p), 7000, 'Timeline Enterprise');
         return {
+          processo: timeline?.processo || p,
           eventos: Array.isArray(timeline?.eventos) ? timeline.eventos : [],
           marcos: timeline?.marcos || { pastaRecebida:false, documentoRecebido:false },
           origem: 'SIGEE6.timeline'
@@ -621,21 +627,21 @@
       'CONFIRMACAO DOS DADOS':'DESARQUIVAMENTO', 'PEDIDO DE ATAS SEM PASTA':'DESARQUIVAMENTO',
       'ANALISE':'ANALISE', 'PENDENCIA':'PENDENCIA', 'DIGITACAO':'DIGITACAO',
       'CONFERENCIA':'CONFERENCIA', 'ASSINATURA':'ASSINATURA',
-      'DEFERIDO':'DEFERIDO', 'AGUARDANDO RETIRADA':'DEFERIDO', 'RETIRADO':'RETIRADO'
+      'INDEFERIDO':'INDEFERIDO', 'DEFERIDO':'DEFERIDO', 'AGUARDANDO RETIRADA':'DEFERIDO', 'RETIRADO':'RETIRADO'
     };
     return mapa[atual] || ETAPAS.find(e => atual.includes(normalizar(e.label)))?.tipo || '';
   }
 
   function workflowHTML(p, eventos = [], marcos = {}) {
-    const executados = new Set(marcos.tiposExecutados || eventos.map(e => e.tipo).filter(Boolean));
+    const executados = new Set(eventos.map(etapaOperacionalEvento));
     const atual = tipoEtapaAtual(p);
-    return ETAPAS.map((etapa, i) => {
+    return ETAPAS.filter(e => executados.has(e.tipo) || e.tipo === atual).map((etapa, i) => {
       const concluida = executados.has(etapa.tipo);
       const ehAtual = etapa.tipo === atual;
-      let classe = concluida ? 'concluida' : ehAtual ? 'atual' : 'futura';
+      let classe = etapa.tipo === 'INDEFERIDO' ? 'indeferido' : concluida ? 'concluida' : ehAtual ? 'atual' : 'futura';
       if (etapa.tipo === 'PASTA_RECEBIDA' && !concluida) classe += ' pendente-registro marco-pasta';
       if (etapa.tipo === 'PASTA_RECEBIDA' && concluida) classe += ' marco-pasta';
-      const simbolo = concluida ? '✓' : ehAtual ? '●' : i + 1;
+      const simbolo = etapa.tipo === 'INDEFERIDO' ? '×' : concluida ? '✓' : ehAtual ? '●' : i + 1;
       const titulo = concluida ? 'Evento confirmado pela Timeline' : ehAtual ? 'Etapa atual do processo' : 'Evento não localizado na Timeline';
       return `<div class="sigee-pep-etapa ${classe}" title="${titulo}">
         <span>${simbolo}</span><small>${escapar(etapa.label)}</small>
@@ -742,6 +748,39 @@
     };
   }
 
+  function mensagensHTML(eventos, p, decisao = false) {
+    const linhas = [];
+    const vistos = new Set();
+    function incluir(v, ev, rotulo) {
+      if (typeof v !== 'string' || !v.trim() || jsonSeguro(v)) return;
+      const msg = v.trim();
+      if (/^(Processo recebido na etapa|Etapa .+ concluída e processo encaminhado|Registro inicial do processo)/i.test(msg)) return;
+      if (vistos.has(msg)) return;
+      vistos.add(msg);
+      linhas.push(`<div class="sigee-pep-mensagem"><small>${escapar(rotulo)}${ev ? ' • '+escapar(responsavelEvento(ev))+' • '+escapar(formatarData(dataEvento(ev))) : ''}</small><div>${escapar(msg)}</div></div>`);
+    }
+    if (decisao) {
+      incluir(p?.motivo_indeferimento, null, 'Motivo registrado');
+      incluir(p?.justificativa_indeferimento, null, 'Justificativa registrada');
+      incluir(p?.processo_sei_indeferimento, null, 'Processo SEI');
+    }
+    eventos.forEach(ev => {
+      const registros = [ev, ev.bruto, ...(ev.registrosAgrupados || [])].filter(Boolean);
+      registros.forEach(reg => {
+        const d = dadosEvento(reg);
+        [reg.observacao, reg.mensagem, reg.descricao, reg.detalhes, d.justificativa, d.observacao, typeof d.mensagem === 'string' ? d.mensagem : d.mensagem?.texto].forEach(v => incluir(v, ev, 'Registro da etapa'));
+      });
+    });
+    return linhas.join('') || '<p class="sigee-pep-sem-mensagem">Nenhuma mensagem complementar localizada.</p>';
+  }
+
+  function duracaoEtapa(grupo) {
+    const a = dataValida(grupo.enviadoEm), b = dataValida(grupo.concluidoEm) || (grupo.atual ? agoraWorkflow() : null);
+    if (!a || !b) return 'Não informada';
+    const m = Math.max(0, Math.floor((b-a)/60000));
+    return m >= 1440 ? `${Math.floor(m/1440)} dias` : m >= 60 ? `${Math.floor(m/60)}h ${m%60}min` : `${m} min`;
+  }
+
   function timelineHTML(eventos, p) {
     const grupos = agruparEventosPorEtapa(eventos, p);
     return grupos.map((grupo, gi) => {
@@ -757,17 +796,18 @@
               <time>${escapar(formatarData(grupo.enviadoEm))}</time>
               <h3>${escapar(rotuloEtapaGrupo(grupo))}</h3>
             </div>
-            <button type="button" aria-expanded="false" data-pep-expandir="grupo-${gi}">Ver ações</button>
+            <button type="button" aria-expanded="false" data-pep-expandir="grupo-${gi}">Ver auditoria</button>
           </header>
           <div class="sigee-pep-metadados-etapa">
             <div><span>Início da etapa</span><strong>${escapar(formatarData(grupo.enviadoEm))}</strong></div>
             <div><span>Término da etapa</span><strong>${grupo.concluidoEm ? escapar(formatarData(grupo.concluidoEm)) : 'Em andamento'}</strong></div>
-            <div><span>Tempo na etapa</span><strong>${grupo.diasNaEtapa} ${grupo.diasNaEtapa === 1 ? 'dia' : 'dias'}</strong></div>
+            <div><span>Tempo na etapa</span><strong>${duracaoEtapa(grupo)}</strong></div>
             <div><span>Técnico responsável</span><strong>${escapar(grupo.responsavel)}</strong></div>
             <div><span>Situação</span><strong>${escapar(grupo.situacao)}</strong></div>
           </div>
           <p>${grupo.eventos.length} registro(s) nesta etapa${executadas ? ` • ${executadas} ação(ões) executada(s)` : ''}${ciencias ? ` • ${ciencias} ciência(s)` : ''}.</p>
           ${grupo.etapaTipo === 'PENDENCIA' ? pendenciaDetalheHTML(p, grupo.eventos) : ''}
+          ${grupo.etapaTipo !== 'INDEFERIDO' ? mensagensHTML(grupo.eventos, p) : ''}
           <div class="sigee-pep-detalhes sigee-pep-acoes-etapa" data-pep-detalhes="grupo-${gi}">
             ${grupo.eventos.length ? grupo.eventos.map(ev => `
               <section class="sigee-pep-acao-interna ${naturezaEvento(ev).toLowerCase()}">
@@ -814,7 +854,7 @@
     const temporal = estadoTemporal(p);
     const metricas = (() => {
       try { return window.SIGEE_WORKFLOW_TEMPORAL?.processMetrics?.(p || {}, agoraWorkflow()) || null; }
-      catch (e) { console.warn('[SIGEE RC11.3.14] Métricas temporais indisponíveis:', e); return null; }
+      catch (e) { console.warn('[SIGEE RC11.3.15] Métricas temporais indisponíveis:', e); return null; }
     })();
     const inicio = metricas?.opening || valor(p, 'data_abertura', 'data_solicitacao', 'created_at', 'criado_em', 'data_inicio_desarquivamento');
     const tempoNormal = metricas?.normalDays ?? metricas?.totalDays ?? diasEntre(inicio, valor(p,'deferido_em','data_deferimento','finalizado_em') || agoraWorkflow());
@@ -862,7 +902,7 @@
           <div class="sigee-pep-titulo">
             <span>PROCESSO</span>
             <h1>${escapar(codigo(p))}</h1>
-            <div class="sigee-pep-status"><i></i>${escapar(etapa)}</div>
+            <div class="sigee-pep-status ${etapaTipoAtual === 'INDEFERIDO' ? 'indeferido' : ''}"><i></i>${escapar(etapa)}</div>
           </div>
           <div class="sigee-pep-grade">
             <div><span>Aluno</span><strong>${escapar(valor(p,'aluno_nome','aluno','nome_solicitante') || 'Não informado')}</strong></div>
@@ -872,7 +912,7 @@
             <div><span>Prioridade</span><strong>${escapar(valor(p,'prioridade') || 'Normal')}</strong></div>
             <div><span>Documento</span><strong>${escapar(valor(p,'documento_tipo','documento','documento_solicitado') || 'Não informado')}</strong></div>
             <div><span>Tempo normal</span><strong>${tempoNormal} dias</strong></div>
-            <div><span>Espera para retirada</span><strong>${tempoRetirada} dias</strong></div>
+            <div><span>Espera para retirada</span><strong>${etapaTipoAtual === 'INDEFERIDO' ? 'Não aplicável' : tempoRetirada + ' dias'}</strong></div>
           </div>
         </section>
 
@@ -881,6 +921,7 @@
         <div class="sigee-pep-conteudo">
           <main class="sigee-pep-timeline">
             <div class="sigee-pep-secao-titulo"><div><span>LINHA DO TEMPO</span><h2>Trajetória completa do processo</h2></div><b>${grupos.length} etapas • ${eventos.length} registros</b></div>
+            ${etapaTipoAtual === 'INDEFERIDO' ? `<section class="sigee-pep-decisao"><h3>Resultado: Indeferido</h3><p>${escapar(formatarData(valor(p,'finalizado_em','data_etapa_atual')))} • ${escapar(responsavelAtual)}</p>${mensagensHTML(eventos.filter(e => etapaOperacionalEvento(e) === 'INDEFERIDO'), p, true)}</section>` : ''}
             ${timelineHTML(eventos, p) || '<div class="sigee-pep-vazio">Nenhum evento auditável foi localizado para este processo.</div>'}
           </main>
 
@@ -894,7 +935,7 @@
               <dl class="sigee-pep-resumo-executivo">
                 <div><dt>Responsável</dt><dd>${escapar(responsavelAtual)}</dd></div>
                 <div><dt>Última movimentação</dt><dd>${formatarData(ultimaData)}</dd></div>
-                <div><dt>Última ação</dt><dd>${escapar(ultimaExecutada ? tituloEvento(ultimaExecutada) : 'Nenhuma ação executada')}</dd></div>
+                <div><dt>Última ação</dt><dd>${escapar(ultima ? tituloEvento(ultima) : 'Nenhuma movimentação localizada')}</dd></div>
                 <div><dt>Risco</dt><dd class="risco-${normalizar(risco).toLowerCase()}">${escapar(risco)}</dd></div>
               </dl>
             </section>
@@ -910,7 +951,7 @@
               <dl>
                 <div><dt>Etapa atual</dt><dd>${escapar(etapa)}</dd></div>
                 <div><dt>Início do processo</dt><dd>${formatarData(inicio, false)}</dd></div>
-                <div><dt>Tempo na etapa</dt><dd>${tempoEtapa} dias</dd></div>
+                <div><dt>Tempo na etapa</dt><dd>${etapaTipoAtual === 'INDEFERIDO' ? 'Encerrado' : grupoAtual ? duracaoEtapa(grupoAtual) : tempoEtapa + ' dias'}</dd></div>
                 ${ehEscolaAtiva && slaEscola ? `
                   <div><dt>SLA global</dt><dd>${slaEscola.diasConsumidos}/30 dias</dd></div>
                   <div><dt>Tempo suspenso</dt><dd>${slaEscola.diasPendencia} dias</dd></div>
@@ -931,7 +972,7 @@
                 <div><dt>Conferente</dt><dd>${escapar(valor(p,'conferente','conferente_nome') || 'Não atribuído')}</dd></div>
               </dl>
             </section>
-            <section class="sigee-pep-selo"><b>Registro Institucional</b><span>Eventos auditáveis do SIGEE Enterprise</span><small>RC11.3.14</small></section>
+            <section class="sigee-pep-selo"><b>Registro Institucional</b><span>Eventos auditáveis do SIGEE Enterprise</span><small>RC11.3.15</small></section>
           </aside>
         </div>
         <footer class="sigee-pep-rodape-impressao">
