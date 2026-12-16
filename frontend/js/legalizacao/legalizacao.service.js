@@ -38,11 +38,25 @@ function aplicarFiltrosCatalogo(q,filtros={}){
   else if(filtros.busca){const b=String(filtros.busca).trim().replace(/[,()]/g,' ');if(b)q=q.or(`nome_instituicao.ilike.%${b}%,municipio.ilike.%${b}%,cod_inep.ilike.%${b}%,cnpj.ilike.%${b}%,cod_sec.ilike.%${b}%`);}
   return q;
 }
+// LEG-SEC-01: compartilha somente contagens em andamento, sem cache de permissões.
+const contagensCatalogoEmCurso=new Map();
 async function contarFonteInstituicoes(tabela,filtros={},somenteNovas=false){
-  const c=client();let q=c.from(tabela).select('*',{count:'exact',head:true});if(somenteNovas)q=q.is('escola_id',null);q=aplicarFiltrosCatalogo(scoped(q),filtros);const {count,error}=await q;if(error)throw error;return Number(count||0);
+  const chave=JSON.stringify([user()?.auth_user_id,user()?.id,master(),sec(),nteId(),tabela,somenteNovas,...['situacao','tipoCadastro','codInep','buscaNome','busca'].map(k=>String(filtros[k]||'').trim())]);
+  if(contagensCatalogoEmCurso.has(chave))return contagensCatalogoEmCurso.get(chave);
+  const tarefa=(async()=>{
+    const c=client();
+    // LEFT JOIN preserva uma linha por escola: sem filtros, contar a origem é equivalente.
+    const direto=tabela==='legalizacao_catalogo_v'&&!['situacao','tipoCadastro','codInep','buscaNome','busca'].some(k=>String(filtros[k]||'').trim());
+    let q=c.from(direto?'escolas_sigee':tabela).select(direto?'id':'*',{count:'exact',head:true});
+    if(somenteNovas)q=q.is('escola_id',null);
+    q=aplicarFiltrosCatalogo(scoped(q),filtros);
+    const {count,error}=await q;if(error)throw error;if(count==null)throw new Error('Contagem de instituições indisponível.');return Number(count);
+  })();
+  contagensCatalogoEmCurso.set(chave,tarefa);
+  try{return await tarefa;}finally{if(contagensCatalogoEmCurso.get(chave)===tarefa)contagensCatalogoEmCurso.delete(chave);}
 }
 async function buscarFaixaInstituicoes(tabela,filtros={},inicio=0,fim=49,somenteNovas=false){
-  if(fim<inicio)return[];const c=client();let q=c.from(tabela).select('*').order('nome_instituicao',{ascending:true});if(somenteNovas)q=q.is('escola_id',null);q=aplicarFiltrosCatalogo(scoped(q),filtros);const {data,error}=await q.range(inicio,fim);if(error)throw error;return(data||[]).map(x=>somenteNovas?{...x,prontuario_id:x.id,origem:x.origem||'CADASTRO_LEGALIZACAO'}:x);
+  if(fim<inicio)return[];const c=client();let q=c.from(tabela).select('*').order('nome_instituicao',{ascending:true}).order(somenteNovas?'id':'escola_id',{ascending:true});if(somenteNovas)q=q.is('escola_id',null);q=aplicarFiltrosCatalogo(scoped(q),filtros);const {data,error}=await q.range(inicio,fim);if(error)throw error;return(data||[]).map(x=>somenteNovas?{...x,prontuario_id:x.id,origem:x.origem||'CADASTRO_LEGALIZACAO'}:x);
 }
 async function canonicalizarPaginaInstituicoes(items=[]){
   const ids=[...new Set((items||[]).map(x=>Number(x.escola_id)).filter(Boolean))];if(!ids.length)return items||[];
