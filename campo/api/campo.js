@@ -46,7 +46,7 @@ module.exports=async(req,res)=>{
   const pub=createPublicKey({key:Buffer.from(b.pub,'base64url'),type:'spki',format:'der'});
   const fingerprint=hash(pub.export({type:'spki',format:'der'})).toString('hex');
   if(pub.asymmetricKeyType!=='ec'||pub.asymmetricKeyDetails.namedCurve!=='prime256v1'||
-    !verify('sha256',Buffer.from(b.challenge),{key:pub,dsaEncoding:'ieee-p1363'},Buffer.from(b.sig,'base64url')))return deny();
+    !verify('sha256',Buffer.from(b.challenge+JSON.stringify(b.evento??null)),{key:pub,dsaEncoding:'ieee-p1363'},Buffer.from(b.sig,'base64url')))return deny();
   let session;
   if(b.action==='entrar'){
    if(typeof b.email!=='string'||typeof b.password!=='string'||!b.password)return deny();
@@ -57,8 +57,8 @@ module.exports=async(req,res)=>{
    session=read(cookies['__Host-ocf']);
    if(!session?.jwt||session.fp!==fingerprint)return deny();
   }else return deny();
-  const payload={p_servidor:secret,p_desafio:proof.id,p_chave:fingerprint,p_codigo:b.action==='entrar'&&b.code?String(b.code):null};
-  const result=await supa('/rest/v1/rpc/sigee_ocf03_acesso',payload,session.jwt);
+  const payload={p_evento:b.action==='consultar'?(b.evento??null):null,p_servidor:secret,p_desafio:proof.id,p_chave:fingerprint,p_codigo:b.action==='entrar'&&b.code?String(b.code):null};
+  const result=await supa('/rest/v1/rpc/sigee_ocf04_acesso',payload,session.jwt);
   if(!result?.ok){cookie('',0);return deny();}
   if(b.action==='entrar'){
    const value=seal(session);
