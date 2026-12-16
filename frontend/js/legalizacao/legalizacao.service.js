@@ -45,6 +45,11 @@ async function contarFonteInstituicoes(tabela,filtros={},somenteNovas=false){
   if(contagensCatalogoEmCurso.has(chave))return contagensCatalogoEmCurso.get(chave);
   const tarefa=(async()=>{
     const c=client();
+    // LEG-SEC-02: situação positiva exige prontuário visível e escola visível.
+    if(tabela==='legalizacao_catalogo_v'&&upper(filtros.situacao)==='EM_CREDENCIAMENTO'&&!['tipoCadastro','codInep','buscaNome','busca'].some(k=>String(filtros[k]||'').trim())){
+      const {data,error}=await c.rpc('sigee_leg_contar_credenciamento',{p_nte_id:!master()&&!sec()?nteId():null});
+      if(error)throw error;if(data==null)throw new Error('Contagem de credenciamento indisponível.');return Number(data);
+    }
     // LEFT JOIN preserva uma linha por escola: sem filtros, contar a origem é equivalente.
     const direto=tabela==='legalizacao_catalogo_v'&&!['situacao','tipoCadastro','codInep','buscaNome','busca'].some(k=>String(filtros[k]||'').trim());
     let q=c.from(direto?'escolas_sigee':tabela).select(direto?'id':'*',{count:'exact',head:true});
@@ -222,16 +227,16 @@ async function safeListScoped(table,select='*',limit=1000){try{return await list
 async function safeChildren(table,select,inst){try{const c=client(),ids=[...new Set((inst||[]).map(i=>Number(i.id)).filter(Boolean))];if(!ids.length)return[];const out=[];for(let i=0;i<ids.length;i+=100){const {data,error}=await c.from(table).select(select).in('instituicao_id',ids.slice(i,i+100));if(error)throw error;out.push(...(data||[]));}return out;}catch(err){console.warn('[Legalização] fonte complementar indisponível:',table,err?.message||err);return[];}}
 async function resumo(force=false){
   assertAccess();if(!force&&resumoCache&&Date.now()-resumoCacheEm<RESUMO_TTL)return resumoCache;const ano=new Date().getFullYear();
-  const safe=async p=>{try{return await p;}catch(err){console.warn('[Legalização] contador opcional indisponível:',err?.message||err);return 0;}};
+  const safe=async p=>{try{return await p;}catch(err){console.warn('[Legalização] contador opcional indisponível:',err?.message||err);return null;}};
   const [instituicoes,emCredenciamento,ofertasCriticas,carimbosCriticos,emDescredenciamento,fiscalizacoes,averiguacoes]=await Promise.all([
-    contarInstituicoes(),contarInstituicoes({situacao:'EM_CREDENCIAMENTO'}),
+    safe(contarInstituicoes()),safe(contarInstituicoes({situacao:'EM_CREDENCIAMENTO'})),
     safe(contarTabela('legalizacao_ofertas',q=>q.or(`situacao.in.(EM_ANALISE,EM_RENOVACAO,A_VENCER,VENCIDA),ano_fim_vigencia.lte.${ano+1}`))),
     safe(contarTabela('legalizacao_autorizacoes_carimbo',q=>q.in('situacao',['A_VENCER','VENCIDA','EM_RENOVACAO','EM_AUTORIZACAO']))),
     safe(contarTabela('legalizacao_processos',q=>scoped(q).eq('tipo','DESCREDENCIAMENTO').eq('status','EM_ANDAMENTO'))),
     safe(contarTabela('legalizacao_fiscalizacoes',q=>scoped(q).not('status','in','(REGULARIZADA,ARQUIVADA)'))),
     safe(contarTabela('legalizacao_averiguacoes',q=>scoped(q).not('status','in','(ARQUIVADA,NAO_CONFIRMADA,VINCULADA_INSTITUICAO)')))
   ]);
-  resumoCache={instituicoes,emCredenciamento,ofertasCriticas,carimbosCriticos,emDescredenciamento,fiscalizacoes,averiguacoes};resumoCacheEm=Date.now();return resumoCache;
+  resumoCache={instituicoes,emCredenciamento,ofertasCriticas,carimbosCriticos,emDescredenciamento,fiscalizacoes,averiguacoes};resumoCacheEm=Object.values(resumoCache).some(v=>v==null)?0:Date.now();return resumoCache;
 }
 async function idsInstituicoesNoEscopo(){
   assertAccess();if(master())return null;const c=client(),n=nteId();if(n==null)return[];const ids=[];let inicio=0;const lote=1000;while(true){const {data,error}=await c.from('legalizacao_instituicoes').select('id').eq('nte_id',n).range(inicio,inicio+lote-1);if(error)throw error;const rows=data||[];ids.push(...rows.map(x=>x.id));if(rows.length<lote)break;inicio+=lote;}return ids;
