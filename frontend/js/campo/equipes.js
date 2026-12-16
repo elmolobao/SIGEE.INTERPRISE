@@ -1,4 +1,4 @@
-// SIGEE Campo • OCF-02
+// SIGEE Campo • OCF-03
 (() => {
  'use strict';
  const open=document.getElementById('ocf-abrir');
@@ -30,7 +30,7 @@
  #ocf-central [data-list]{max-height:210px;overflow:auto}
  </style>
  <header><div><small>SIGEE · OPERAÇÕES EM CAMPO</small><h2 id="ocf-title">Equipes e competências</h2></div><button type="button" data-close>Fechar</button></header>
- <div class="body"><div class="bar"><label>NTE <select data-nte></select></label><button data-reload>Atualizar</button><button data-new>Nova equipe</button></div>
+ <div class="body"><div class="bar"><label>NTE <select data-nte></select></label><button data-reload>Atualizar</button><button data-devices>Dispositivos</button><button data-new>Nova equipe</button></div>
  <p role="alert" data-msg></p><div data-main></div></div>`;
  document.body.append(dialog);
  const $=s=>dialog.querySelector(s),main=$('[data-main]'),nte=$('[data-nte]'),msg=$('[data-msg]');
@@ -49,6 +49,7 @@
  }
  function controls(){
   nte.disabled=busy||editing||!master;
+  $('[data-devices]').disabled=busy||editing||!data;
   $('[data-new]').disabled=busy||editing||!data;
   $('[data-reload]').disabled=busy||editing;
   main.inert=busy;
@@ -87,7 +88,7 @@
    msg.textContent=payload?'Equipe atualizada.':'';
    render();
   }catch(err){
-   if(token===seq)msg.textContent=err.code==='P0001'?err.message:'Não foi possível acessar as equipes. Verifique a conexão, a sessão e a instalação do SQL OCF-02.';
+   if(token===seq)msg.textContent=err.code==='P0001'?err.message:'Não foi possível acessar as equipes. Verifique a conexão, a sessão e a instalação do SQL OCF-03.';
   }finally{if(token===seq){busy=false;controls();}}
  }
  function edit(e={area:'LEG',membros:[],competencias:[]}){
@@ -123,6 +124,66 @@
   };
   dialog.scrollTop=0;f.nome.focus();
  }
+ function date(v){return v?new Date(v).toLocaleString('pt-BR'):'—';}
+ async function devices(p_dados=null){
+  if(busy||!data)return;
+  const token=++seq;
+  editing=true;busy=true;controls();msg.textContent='Consultando dispositivos…';
+  try{
+   const {data:r,error}=await window.SIGEE_SUPABASE_CLIENT.rpc('sigee_ocf03_admin',{p_nte:Number(nte.value),p_dados});
+   if(token!==seq)return;
+   if(error)throw error;
+   msg.textContent='';
+   const teams=Object.fromEntries(data.equipes.map(e=>[e.id,e.nome]));
+   const active=data.equipes.filter(e=>e.ativa);
+   const eligible=Object.fromEntries(Object.entries(people).filter(([id])=>active.some(e=>e.membros.includes(id))));
+   main.innerHTML=`<div class="bar"><h2>Dispositivos</h2><button data-return>Voltar às equipes</button></div>
+    <div data-code role="status"></div>
+    <form><label>Identificação do aparelho<input name="nome" required minlength="2" maxlength="80" placeholder="Ex. Tablet 01"></label>
+    <label>Técnico autorizado<select name="tecnico" required><option value="">Selecione</option>${options(eligible)}</select></label>
+    <fieldset><legend>Equipes autorizadas</legend><div data-groups></div></fieldset>
+    <button type="submit">Gerar código temporário</button></form>
+    <p>${r.lista.length} registro(s) · <button data-refresh>Atualizar lista</button></p><div class="cards"></div>`;
+   const box=$('[data-code]');
+   clearTimeout(expireCode);
+   if(r.codigo){
+    box.innerHTML=`<article><strong>Ativação · 10 minutos</strong><h2>${esc(r.codigo.match(/.{4}/g).join(' '))}</h2>Entregue o código somente ao técnico selecionado. Ele ficará visível até sair da tela ou expirar.</article>`;
+    expireCode=setTimeout(()=>box.replaceChildren(),600000);
+   }
+   $('[data-return]').onclick=()=>{msg.textContent='';render();};
+   $('[data-refresh]').onclick=()=>devices();
+   const form=$('form'),sel=form.elements.tecnico;
+   sel.onchange=()=>{ $('[data-groups]').innerHTML=checks(Object.fromEntries(active.filter(e=>e.membros.includes(sel.value)).map(e=>[e.id,e.nome+' · '+areas[e.area]])),'equipes',[])||'Selecione um técnico com equipe ativa.'; };
+   sel.onchange();
+   form.onsubmit=ev=>{
+    ev.preventDefault();
+    const fd=new FormData(form),equipes=fd.getAll('equipes');
+    if(!equipes.length){msg.textContent='Marque ao menos uma equipe.';return;}
+    devices({acao:'emitir',nome:fd.get('nome').trim(),tecnico:sel.value,equipes});
+   };
+   for(const d of r.lista){
+    const article=document.createElement('article');
+    article.innerHTML=`<small>${esc(d.estado)}</small><h2>${esc(d.nome)}</h2>
+    <p>${esc(people[d.tecnico]||'Vínculo indisponível')}</p>
+    <p>${esc(d.equipes.map(id=>teams[id]||'Equipe indisponível').join(' · '))}</p>
+    <small>Registro ${esc(d.id)}</small>
+    <p>${d.ativado?'Ativação · '+date(d.ativado):'Validade · '+date(d.validade)}<br>Último acesso · ${date(d.acesso)}<br>Sincronização · ${date(d.sincronizacao)}</p>`;
+    if(!['Expirado','Revogado'].includes(d.estado)){
+     const btn=document.createElement('button');btn.textContent='Revogar acesso';
+     btn.onclick=()=>{if(confirm('Revogar este registro? Uma nova ativação exigirá outro código.'))devices({acao:'revogar',id:d.id});};
+     article.append(btn);
+    }
+    $('.cards').append(article);
+   }
+  }catch(err){
+   if(token===seq){
+    if(!$('[data-return]'))render();
+    msg.textContent=err.code==='P0001'?err.message:'Falha na gestão de dispositivos. Verifique a instalação OCF-03 e atualize a lista antes de repetir.';
+   }
+  }finally{if(token===seq){busy=false;controls();dialog.scrollTop=0;}}
+ }
+ let expireCode;
+ $('[data-devices]').onclick=()=>devices();
  open.onclick=()=>{
   const u=user();master=u?.perfil==='Master';
   const n=Number(u?.nte_id);
