@@ -17,3 +17,4 @@ button:disabled{opacity:.6}details{margin-top:16px;color:#385671;font-size:14px}
 summary{cursor:pointer;padding:6px 0;color:#154e82}nav{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0}nav button{flex:1 1 auto;width:auto;background:white;color:#124977;font-size:14px}
 nav [aria-pressed=true]{background:#006761;color:white}
 #sair{background:transparent;color:#96342f;margin-top:15px}#msg{color:#943b21;font-weight:600}footer{margin:25px 0;text-align:center;font-size:13px;color:#536b81}
+.task{margin-top:16px;padding:18px 0 6px;border-top:1px solid #c1d2e5}.task small{color:#006761;font-weight:650}.task h3{margin:6px 0}.task button{margin-top:10px}
