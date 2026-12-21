@@ -1,0 +1,5 @@
+# DOE RC73 — isolamento documental
+Substituir os arquivos frontend indicados no pacote. Não há migração SQL nesta entrega.
+Removida associação por adjacência; referência expressa e compatibilidade de identidade exigidas. Envelope encerrado não é reutilizado; continuação exige fechamento correspondente. Extinção expressa classificada como EXTINCAO, sem prazo, sem alterar automaticamente situação escolar. Data do arquivo DOE reconhecível utilizada na importação. NRE histórica reconhecida.
+Testes locais: node --check e RC62, RC64, RC67, RC72, RC73. Fixture extraída da página 17 do PDF fornecido, por pdftotext -raw. Não equivale a teste PDF.js no navegador ou integração Supabase.
+Após publicar: descartar ocorrência pendente incorreta pela interface e reimportar a edição; verificar Siloé 91/2015 + 214/2015 e Dinâmico 215/2015. Não descartar atos confirmados sem auditoria. Auditoria retroativa, bloqueio de confirmação no backend e aplicação de efeitos de extinção não incluídos nesta entrega. Validar aceitação do tipo EXTINCAO no banco antes de confirmar.
