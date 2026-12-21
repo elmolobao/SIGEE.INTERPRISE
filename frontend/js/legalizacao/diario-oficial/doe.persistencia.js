@@ -1,4 +1,4 @@
-/* SIGEE RC75.1 — extração modular, contrato interno. */
+/* SIGEE RC75.2 — extração modular, contrato interno. */
 (function(window){'use strict';
 window.SIGEE_DOE_PERSISTENCIA_FACTORY=function({assertAccess,invalidarCaches,clean,client,currentUserId,digits,habilitarProntuario,oneScoped,podeGerirDoe,scoped,sec,upper}){
 async function listarBaseIdentificacaoDoe(){
@@ -16,7 +16,7 @@ async function listarBaseIdentificacaoDoe(){
   for(let i=0;i<escolaIds.length;i+=300){const {data,error}=await c.from('escolas_sigee').select('id,nome_escola,nome,cod_mec,municipio,nte_id').in('id',escolaIds.slice(i,i+300));if(error)throw error;for(const e of data||[])mestres.set(Number(e.id),e);}
   for(const x of vinculados){const e=mestres.get(Number(x.escola_id));if(!e)continue;x.nome_instituicao=e.nome_escola||e.nome||x.nome_instituicao;x.cod_inep=x.cod_inep||clean(e.cod_mec);x.municipio=clean(e.municipio)||x.municipio;x.nte_id=e.nte_id??x.nte_id;x._identidade_canonica='CADASTRO_MESTRE';}
   const porInstituicao=new Map([...mapa.values()].filter(x=>Number(x.prontuario_id)).map(x=>[Number(x.prontuario_id),x])),ids=[...porInstituicao.keys()];
-  for(let i=0;i<ids.length;i+=300){const {data,error}=await c.from('legalizacao_mantenedoras').select('instituicao_id,cnpj,razao_social').in('instituicao_id',ids.slice(i,i+300));if(error)throw error;for(const m of data||[]){const alvo=porInstituicao.get(Number(m.instituicao_id));if(alvo&&digits(m.cnpj,14))alvo.mantenedora_cnpjs.push(digits(m.cnpj,14));}}
+  for(let i=0;i<ids.length;i+=300){const {data,error}=await c.from('legalizacao_mantenedoras').select('instituicao_id,cnpj,razao_social').eq('ativa',true).in('instituicao_id',ids.slice(i,i+300));if(error)throw error;for(const m of data||[]){const alvo=porInstituicao.get(Number(m.instituicao_id));if(alvo&&digits(m.cnpj,14))alvo.mantenedora_cnpjs.push(digits(m.cnpj,14));}}
   return [...mapa.values()];
 }
 function diagnosticoServiceDoe303(etapa,valor,extra={}){try{const texto=String(valor?.detalhe||'');const alvo=String(valor?.numero_publicacao||valor?.numero_ato||'').replace(/\s/g,'').startsWith('303')||/\b303\s*\/\s*2026\b/i.test(texto);if(!alvo)return;const rec={etapa,tamanho:texto.length,temArt4:/Art\.?\s*4[º°o]?/i.test(texto),temContinuacao26:/Resolu[cç][aã]o\s+CEE\s+(?:n[º°o]?\.?\s*)?0?26\s*\/\s*2016/i.test(texto),final:texto.slice(-700),...extra};window.SIGEE_DOE_DIAGNOSTICO_303=window.SIGEE_DOE_DIAGNOSTICO_303||[];window.SIGEE_DOE_DIAGNOSTICO_303.push(rec);console.group(`[SIGEE DOE RC19 SERVICE] 303/2026 · ${etapa}`);console.table({tamanho:rec.tamanho,temArt4:rec.temArt4,temContinuacao26:rec.temContinuacao26});console.log(rec.final);console.log(rec);console.groupEnd();}catch(e){console.warn('[SIGEE DOE RC19 SERVICE] falha no diagnóstico',e);}}
@@ -36,20 +36,12 @@ async function importarAtosLote(rows=[]){
   }
   invalidarCaches();return gravados;
 }
-function ehReferenciaNormativaImportada(r){
-  const especie=upper(r?.ato),n=normalizarChaveDoe([r?.detalhe,r?.tipo_ato].filter(Boolean).join(' '));
-  if(!['RESOLUCAO','PARECER'].includes(especie))return false;
-  const comando=/\b(RESOLVE|DEFERIR|INDEFERIR|CREDENCIAR|RECREDENCIAR|AUTORIZAR|RENOVAR|DESCREDENCIAR|HOMOLOGAR|APROVAR)\b/.test(n);
-  if(comando)return false;
-  // Fragmentos como “Resolução CEE nº 26/2016, solicitando credenciamento...”
-  // são referências/fundamentação do processo, não uma concessão à instituição.
-  return /\b(SOLICITANDO|NOS TERMOS|CONFORME|COM BASE|ATRIBUICOES|DISPOSTO|REFERIDA|REGIDA)\b/.test(n);
-}
+const {ehReferenciaNormativaImportada,limparAjustesAtoImportado,normalizarChaveDoe,validarDocumentoDoe}=window.SIGEE_DOE_VALIDACAO({clean,client,upper,digits});
 async function listarAtosImportados(status=''){
   assertAccess();if(!podeGerirDoe())throw new Error('A conferência de importações é autorizada apenas para os perfis Master e SEC.');
   // RC57 — abrir a fila do DOE não executa saneamento específico de instituição/ato.
   // A tela de consulta deve refletir o banco, não modificá-lo silenciosamente.
-  const c=client(),campos='id,lote_id,arquivo_origem,linha_origem,nte_numero,municipio,escola_nome,ato,tipo_ato,numero_publicacao,data_publicacao,numero_processo,vigencia_inicio,vigencia_fim,vigencia_origem,status_match,escola_id,instituicao_id,cnpj_extraido,detalhe,endereco_extraido,created_at,confirmado_em,confirmado_por_id',st=upper(status);
+  const c=client(),campos='id,lote_id,arquivo_origem,linha_origem,nte_numero,municipio,escola_nome,ato,tipo_ato,numero_publicacao,data_publicacao,numero_processo,vigencia_inicio,vigencia_fim,vigencia_origem,status_match,escola_id,instituicao_id,cnpj_extraido,detalhe,endereco_extraido,created_at,confirmado_em,confirmado_por_id,doe_revisao_id',st=upper(status);
   const pagina=500,maxPaginas=12,acumulado=[];let offset=0;
   for(let p=0;p<maxPaginas;p++){
     let q=c.from('legalizacao_atos_importacao').select(campos).order('id',{ascending:false});
@@ -57,31 +49,36 @@ async function listarAtosImportados(status=''){
     const {data,error}=await q.range(offset,offset+pagina-1);if(error)throw error;const lote=data||[];if(!lote.length)break;acumulado.push(...lote);
     if(lote.length<pagina)break;offset+=pagina;
   }
+  const ids=acumulado.filter(r=>r.doe_revisao_id).map(r=>r.id);
+  for(let n=0;n<ids.length;n+=200){
+    const {data,error}=await c.rpc('doe752_fila',{p_ids:ids.slice(n,n+200)});
+    if(error)throw error;
+    const porId=new Map(data.map(x=>[String(x.id),x.novos]));
+    for(const r of acumulado)if(r.doe_revisao_id)Object.assign(r,porId.get(String(r.doe_revisao_id)));
+  }
   return st?acumulado:acumulado.filter(x=>!['REJEITADO','DUPLICADO'].includes(upper(x.status_match)));
 }
-async function obterAtoImportado(importacaoId){assertAccess();if(!podeGerirDoe())throw new Error('A conferência de importações é autorizada apenas para os perfis Master e SEC.');const id=Number(importacaoId);if(!id)throw new Error('Publicação inválida.');const c=client(),{data,error}=await c.from('legalizacao_atos_importacao').select('*').eq('id',id).maybeSingle();if(error)throw error;if(!data)throw new Error('Publicação importada não encontrada.');diagnosticoServiceDoe303('06B_OBTER_ATO_IMPORTADO',data,{id:data.id,status:data.status_match});return data;}
+async function projetarDoe(row){
+ if(!row.doe_revisao_id)return row;
+ const {data,error}=await client().rpc('doe752_historico',{p_id:row.id});
+ if(error)throw error;
+ const ultima=data.find(h=>String(h.id)===String(row.doe_revisao_id));
+ if(!ultima)throw new Error('Revisão desatualizada. Reabra a conferência.');
+ return {...row,...ultima.novos,_original:row,_historico:data};
+}
+async function revisarDoe(row,campos,motivo,prova){
+ assertAccess();if(!podeGerirDoe())throw new Error('Sem permissão.');
+ const {error}=await client().rpc('doe752_revisar',{p_id:row.id,p_versao:row.doe_revisao_id||null,p_dados:campos,p_motivo:motivo,p_prova:prova});
+ if(error)throw error;
+ invalidarCaches();return obterAtoImportado(row.id);
+}
+async function obterAtoImportado(importacaoId){assertAccess();if(!podeGerirDoe())throw new Error('A conferência de importações é autorizada apenas para os perfis Master e SEC.');const id=Number(importacaoId);if(!id)throw new Error('Publicação inválida.');const c=client(),{data,error}=await c.from('legalizacao_atos_importacao').select('*').eq('id',id).maybeSingle();if(error)throw error;if(!data)throw new Error('Publicação importada não encontrada.');diagnosticoServiceDoe303('06B_OBTER_ATO_IMPORTADO',data,{id:data.id,status:data.status_match});return projetarDoe(data);}
 async function consolidarPassivoHistoricoDoe(){
   assertAccess();if(!podeGerirDoe())throw new Error('Sem permissão.');
   const lista=await listarAtosImportados();
   return {analisados:lista.length,consolidados:0,modo:'SOMENTE_LEITURA'};
 }
 async function resumoImportacaoAtos(){assertAccess();if(!podeGerirDoe())return null;const c=client(),contar=async status=>{let q=c.from('legalizacao_atos_importacao').select('id',{count:'exact',head:true});if(status)q=q.eq('status_match',status);const {count,error}=await q;if(error)throw error;return Number(count||0);};const [total,identificados,pendentes,ambiguos,confirmados,duplicados,rejeitados]=await Promise.all([contar(),contar('IDENTIFICADO'),contar('PENDENTE_CONFERENCIA'),contar('AMBIGUO'),contar('CONFIRMADO'),contar('DUPLICADO'),contar('REJEITADO')]);return{total,identificados,pendentes,ambiguos,confirmados,duplicados,rejeitados};}
-function limparAjustesAtoImportado(ajustes={}){const permitidos=['ato','tipo_ato','numero_publicacao','numero_processo','data_publicacao','vigencia_inicio','vigencia_fim','escola_nome'];const out={};for(const k of permitidos){if(!Object.prototype.hasOwnProperty.call(ajustes,k))continue;out[k]=clean(ajustes[k]);}return out;}
-function normalizarChaveDoe(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();}
-async function validarDocumentoDoe(r,inst){
-  if(!inst?.id)throw new Error('Vincule uma instituição antes de confirmar o ato.');
-  if(/\[BLOQUEIO RC74\]|Conferir grafias municipais divergentes/.test(r.detalhe))throw new Error('Divergência documental. Encaminhe para revisão antes de confirmar.');
-  if(normalizarChaveDoe(r.escola_nome)!==normalizarChaveDoe(inst.nome_instituicao)||
-    (r.municipio&&normalizarChaveDoe(r.municipio)!==normalizarChaveDoe(inst.municipio))||
-    (r.nte_numero&&inst.nte_id&&Number(r.nte_numero)!==Number(inst.nte_id)))
-    throw new Error('Instituição, município ou NTE divergente da publicação.');
-  if(r.cnpj_extraido&&digits(r.cnpj_extraido)!==digits(inst.cnpj)){
-    const {data,error}=await client().from('legalizacao_mantenedoras').select('cnpj').eq('instituicao_id',inst.id);
-    if(error)throw error;
-    if(!(data||[]).some(m=>digits(m.cnpj)===digits(r.cnpj_extraido)))throw new Error('CNPJ sem correspondência na instituição ou mantenedora.');
-  }
-  if(/EXTINCAO/.test(r.tipo_ato)&&r.vigencia_fim)throw new Error('Extinção não admite vencimento.');
-}
 async function localizarInstituicoesParaVinculoAto(filtros={}){
   assertAccess();if(!podeGerirDoe())throw new Error('A localização de instituições para atos do DOE é autorizada apenas para os perfis Master e SEC.');
   const tipo=upper(filtros.tipo||'NOME'),valor=clean(filtros.valor),municipio=normalizarChaveDoe(filtros.municipio||'');if(!valor)throw new Error('Informe um valor para pesquisa.');
@@ -137,7 +134,7 @@ async function localizarInstituicoesParaVinculoAto(filtros={}){
 async function vincularAtoImportado(importacaoId,referencia={}){
   assertAccess();if(!podeGerirDoe())throw new Error('A vinculação de instituições a atos do DOE é autorizada apenas para os perfis Master e SEC.');
   const id=Number(importacaoId);if(!id)throw new Error('Publicação inválida.');const c=client();
-  const {data:r,error:er}=await c.from('legalizacao_atos_importacao').select('*').eq('id',id).single();if(er)throw er;if(r.confirmado_em||['CONFIRMADO','REJEITADO','DUPLICADO'].includes(upper(r.status_match)))throw new Error('Este ato já está encerrado e não pode ter o vínculo alterado.');
+  const r=await obterAtoImportado(id);if(r.confirmado_em||['CONFIRMADO','REJEITADO','DUPLICADO'].includes(upper(r.status_match)))throw new Error('Este ato já está encerrado e não pode ter o vínculo alterado.');
   let inst=null;const iid=Number(referencia.instituicao_id)||null,eid=Number(referencia.escola_id)||null;
   if(iid)inst=await oneScoped('legalizacao_instituicoes',iid,{globalDoe:true});else if(eid)inst=await habilitarProntuario(eid,{globalDoe:true});else throw new Error('Selecione uma instituição válida.');
   await validarDocumentoDoe(r,inst);
@@ -146,6 +143,6 @@ async function vincularAtoImportado(importacaoId,referencia={}){
   return{instituicao_id:inst.id,prontuario_id:inst.id,escola_id:escolaLegada,nome_instituicao:inst.nome_instituicao||null,municipio:inst.municipio||null,nte_id:inst.nte_id||null,cod_inep:inst.cod_inep||null,cod_sec:inst.cod_sec||null,cnpj:inst.cnpj||null};
 }
 async function rejeitarAtoImportado(importacaoId,motivo){assertAccess();if(!podeGerirDoe())throw new Error('A rejeição de atos é autorizada apenas para os perfis Master e SEC.');const id=Number(importacaoId),just=clean(motivo);if(!id)throw new Error('Publicação inválida.');if(!just||just.length<5)throw new Error('Informe o motivo da rejeição.');const c=client(),{data:r,error:er}=await c.from('legalizacao_atos_importacao').select('*').eq('id',id).single();if(er)throw er;const st=upper(r.status_match);if(st==='CONFIRMADO')throw new Error('Uma publicação já confirmada não pode ser rejeitada.');if(st==='REJEITADO')return r;const now=new Date().toISOString(),uid=currentUserId(),auditoria=`\n\n[REJEIÇÃO DOE] ${now} · usuário ${uid??'não identificado'} · motivo: ${just}`;const {data,error}=await c.from('legalizacao_atos_importacao').update({status_match:'REJEITADO',detalhe:`${r.detalhe||''}${auditoria}`.trim()}).eq('id',id).select('*').single();if(error)throw error;return data;}
-return Object.freeze({listarBaseIdentificacaoDoe,diagnosticoServiceDoe303,importarAtosLote,ehReferenciaNormativaImportada,listarAtosImportados,obterAtoImportado,consolidarPassivoHistoricoDoe,resumoImportacaoAtos,limparAjustesAtoImportado,normalizarChaveDoe,validarDocumentoDoe,localizarInstituicoesParaVinculoAto,vincularAtoImportado,rejeitarAtoImportado});
+return Object.freeze({projetarDoe,revisarDoe,listarBaseIdentificacaoDoe,diagnosticoServiceDoe303,importarAtosLote,ehReferenciaNormativaImportada,listarAtosImportados,obterAtoImportado,consolidarPassivoHistoricoDoe,resumoImportacaoAtos,limparAjustesAtoImportado,normalizarChaveDoe,validarDocumentoDoe,localizarInstituicoesParaVinculoAto,vincularAtoImportado,rejeitarAtoImportado});
 };
 })(window);
