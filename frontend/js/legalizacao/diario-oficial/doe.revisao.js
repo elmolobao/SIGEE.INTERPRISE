@@ -11,21 +11,32 @@ window.SIGEE_DOE_REVISAO=function({esc,podeGerirDoe,abrirConferenciaAto,abrirEdi
    if(!ativo(x)||!x.detalhe?.includes('[DOCUMENTO RC74]'))return;
    const original=x._original||x,d=document.createElement('dialog');
    d.style.cssText='width:min(940px,95vw);max-height:90vh;overflow:auto;border:1px solid #cad6df;border-radius:14px;color:#163653;padding:20px;font:14px/1.5 system-ui;margin:auto';
+   const norm=v=>String(v??'').trim()||null;
+   const t=window.SIGEE_DOE_TERRITORIO.resolver(x.municipio);
+   const sugeridos={};
+   if(!t.revisar&&t.nte){if(norm(t.municipio)!==norm(x.municipio))sugeridos.municipio=t.municipio;if(Number(x.nte_numero)!==t.nte)sugeridos.nte_numero=t.nte;}
+   if(c&&norm(c.nome_instituicao)&&norm(c.nome_instituicao)!==norm(x.escola_nome))sugeridos.escola_nome=c.nome_instituicao;
+   const foco=new Set(Object.keys(sugeridos));
+   if(!x.numero_processo)foco.add('numero_processo');
    const linhas=Object.entries(campos).map(([k,label])=>{
      const type=k.startsWith('vigencia_')||k==='data_publicacao'?'date':k==='nte_numero'?'number':'text';
-     return '<tr><th scope="row">'+label+'</th><td>'+esc(original[k]??'—')+'</td><td><input aria-label="'+label+'" type="'+type+'" name="'+k+'" value="'+esc(x[k]??'')+'" '+(k==='municipio'?'list="doe-cidades"':'')+' style="padding:7px;width:100%;border:1px solid #b9ccda;border-radius:5px"></td></tr>';
+     return '<tr data-campo="'+k+'" '+(foco.has(k)?'':'hidden')+'><th scope="row">'+label+'</th><td>'+esc(original[k]??'—')+'</td><td><input aria-label="'+label+'" type="'+type+'" name="'+k+'" value="'+esc(sugeridos[k]??x[k]??'')+'" '+(k==='municipio'?'list="doe-cidades"':'')+' style="padding:7px;width:100%;border:1px solid #b9ccda;border-radius:5px"></td></tr>';
    }).join('');
-   d.innerHTML='<form><h2 style="font-weight:700;font-size:19px">Revisar divergência documental</h2><p>Confira cada alteração com o documento. A revisão não confirma o ato.</p>'+
+   d.innerHTML='<form><h2 style="font-weight:700;font-size:19px">Revisar divergência documental</h2><p>Confira apenas as divergências sugeridas. A revisão não confirma o ato.</p><button type="button" data-todos class="leg-btn">Mostrar todos os campos</button>'+
     (c?'<p><b>Cadastro selecionado</b> '+esc(c.nome_instituicao)+' · INEP '+esc(c.cod_inep||'—')+' · CNPJ '+esc(c.cnpj||'—')+'</p>':'')+
     '<details><summary>Ver evidência do DOE</summary><div style="white-space:pre-wrap">'+esc(x.detalhe)+'</div></details>'+
     '<table style="width:100%;text-align:left;table-layout:fixed;margin:12px 0;overflow-wrap:anywhere"><thead><tr><th style="width:20%">Campo</th><th>Original</th><th>Revisado</th></tr></thead><tbody>'+linhas+'</tbody></table>'+
     '<datalist id="doe-cidades">'+(window.SIGEE_TERRITORIOS_MUNICIPIOS||[]).map(t=>'<option value="'+esc(t.municipio)+'"></option>').join('')+'</datalist>'+
     '<label>Justificativa obrigatória<textarea name="motivo" required minlength="10" style="display:block;width:100%;border:1px solid #b9ccda;padding:8px"></textarea></label>'+
     '<label>Referência comprobatória · informe página e INEP para denominação divergente<input name="prova" required minlength="5" style="display:block;width:100%;border:1px solid #b9ccda;padding:8px"></label>'+
-    '<p role="alert" style="color:#922b21"></p><footer style="display:flex;justify-content:end;gap:10px;margin-top:14px"><button class="leg-btn" type="button">Cancelar</button><button class="leg-btn primary" type="submit">Salvar revisão sem confirmar</button></footer></form>';
+    '<p role="alert" style="color:#922b21"></p><footer style="display:flex;justify-content:end;gap:10px;margin-top:14px"><button class="leg-btn" type="button">Cancelar</button><button class="leg-btn primary" type="submit">' +(c?'Salvar revisão e vincular':'Salvar revisão sem confirmar')+'</button></footer></form>';
    document.body.append(d);d.onclose=()=>d.remove();
    const f=d.querySelector('form'),b=f.querySelector('[type=submit]');
-   f.querySelector('[type=button]').onclick=()=>d.close();
+   f.querySelector('footer [type=button]').onclick=()=>d.close();
+   f.querySelector('[data-todos]').onclick=()=>{const rows=[...f.querySelectorAll('[data-campo]')];const abrir=rows.some(r=>r.hidden);rows.forEach(r=>r.hidden=!abrir&&!foco.has(r.dataset.campo));f.querySelector('[data-todos]').textContent=abrir?'Mostrar apenas divergências':'Mostrar todos os campos';};
+   f.prova.value=['DOE '+(x.data_publicacao||''),'página '+(x.linha_origem||'não identificada'),[x.ato,x.numero_publicacao].filter(Boolean).join(' '),c?.cod_inep?'INEP '+c.cod_inep:''].filter(Boolean).join(' · ');
+   f.motivo.value='Conferência documental e regularização dos campos selecionados.';
+   if(c&& (sugeridos.escola_nome|| (x.cnpj_extraido&&num(x.cnpj_extraido)!==num(c.cnpj)&&num(x.cnpj_extraido)!==num(c.cnpj_mantenedora))))f.motivo.value='';
    f.municipio.onchange=()=>{
      const t=window.SIGEE_DOE_TERRITORIO.resolver(f.municipio.value);
      if(!t.revisar){f.municipio.value=t.municipio;f.nte_numero.value=t.nte||'';}
@@ -34,8 +45,14 @@ window.SIGEE_DOE_REVISAO=function({esc,podeGerirDoe,abrirConferenciaAto,abrirEdi
      ev.preventDefault();b.disabled=true;
      const values=Object.fromEntries(Object.keys(campos).map(k=>[k,f.elements[k].value.trim()||null]));
      if(values.nte_numero)values.nte_numero=Number(values.nte_numero);
+     for(const k of Object.keys(values))if(norm(values[k])===norm(x[k]))delete values[k];
+     if(!Object.keys(values).length&&!/Conferir grafias municipais divergentes|REVISÃO TERRITORIAL/.test(x.detalhe||'')){d.querySelector('[role=alert]').textContent='Nenhuma alteração necessária. Retorne à conferência.';b.disabled=false;return;}
      try{
        await svc().revisarDoe(x,values,f.motivo.value.trim(),f.prova.value.trim());
+       if(c&&(c.instituicao_id||c.prontuario_id||c.escola_id)){
+         try{await svc().vincularAtoImportado(x.id,{instituicao_id:c.instituicao_id||c.prontuario_id||null,escola_id:c.escola_id||null});}
+         catch(e){alert('Revisão salva. Vínculo ainda pendente: '+(e.message||e));}
+       }
        d.close();await abrirConferenciaAto(x.id);await carregarAtosImportados();
      }catch(e){d.querySelector('[role=alert]').textContent=e.message||String(e);b.disabled=false;}
    };
