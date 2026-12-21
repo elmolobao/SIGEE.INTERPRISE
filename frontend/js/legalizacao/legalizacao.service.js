@@ -723,10 +723,11 @@ async function criarInstituicao(payload){
   if(anexo&&!global)throw new Error('O cadastro de Anexo é exclusivo dos perfis SEC e Master.');
   let sede=null;if(anexo){const sedeId=Number(payload.escola_sede_id||0);if(!sedeId)throw new Error('Selecione a unidade de ensino existente à qual o anexo será vinculado.');const sr=await c.from('escolas_sigee').select('id,nome_escola,nome,cod_mec,municipio,nte_id,dependencia_adm,tipo_unidade,ativo').eq('id',sedeId).maybeSingle();if(sr.error)throw sr.error;sede=sr.data;if(!sede)throw new Error('Unidade de ensino vinculada não localizada.');if(upper(sede.tipo_unidade)==='ANEXO')throw new Error('Um anexo não pode ser vinculado a outro anexo.');const dep=upper(sede.dependencia_adm||'');if(!dep.includes('ESTAD')||dep.includes('PRIV'))throw new Error('Anexo só pode ser vinculado a instituição pública estadual.');if(sede.ativo===false)throw new Error('A unidade de ensino vinculada precisa estar ativa no cadastro.');if(Number(sede.nte_id)!==Number(n))throw new Error('O anexo só pode ser vinculado a uma unidade de ensino do mesmo NTE do cadastro.');if(nteId()!=null&&nteId()!==''&&Number(sede.nte_id)!==Number(nteId()))throw new Error('Usuário territorial só pode vincular anexos a escolas do seu próprio NTE.');}
   const registro={nte_id:Number(n),nome_instituicao:anexo?String(sede.nome_escola||sede.nome||'').trim():String(payload.nome_instituicao||'').trim(),tipo_cadastro:tipo,rede,tipo_unidade:anexo?'ANEXO':'SEDE',escola_sede_id:anexo?Number(sede.id):null,
-    natureza:tipo==='PRIVADA'?'PRIVADA':(rede==='MUNICIPAL'?'PUBLICA_MUNICIPAL':'PUBLICA_ESTADUAL'),cod_sec:(tipo==='PUBLICA'&&rede==='ESTADUAL'&&sec())?clean(payload.cod_sec):null,cod_inep:anexo?clean(sede.cod_mec):clean(payload.cod_inep),cnpj:null,municipio:clean(payload.municipio),
+    natureza:tipo==='PRIVADA'?'PRIVADA':(rede==='MUNICIPAL'?'PUBLICA_MUNICIPAL':'PUBLICA_ESTADUAL'),cod_sec:(tipo==='PUBLICA'&&rede==='ESTADUAL'&&sec())?clean(payload.cod_sec):null,cod_inep:anexo?clean(sede.cod_mec):clean(payload.cod_inep),cnpj:digits(payload.cnpj,14),municipio:clean(payload.municipio),
     telefone:null,whatsapp:digits(payload.whatsapp,11),email:clean(payload.email),logradouro:clean(payload.logradouro),numero:clean(payload.numero),complemento:clean(payload.complemento),bairro:clean(payload.bairro),cep:digits(payload.cep,8),uf:'BA',
     porte:tipo==='PRIVADA'?null:clean(payload.porte),matriculas_referencia:tipo==='PRIVADA'?null:intOrNull(payload.matriculas_referencia),sistema_municipal_ensino:rede==='MUNICIPAL'?clean(payload.sistema_municipal_ensino):null,
     situacao_regulatoria:'EM_CADASTRO',origem:'CADASTRO_LEGALIZACAO',legado_sigee:false,criado_por_id:currentUserId(),atualizado_por_id:currentUserId()};
+  if(registro.cnpj&&!cnpjValido(registro.cnpj))throw new Error('CNPJ da instituição inválido.');
   if(!registro.nome_instituicao)throw new Error('Nome fantasia é obrigatório.');
   if(!['PUBLICA','PRIVADA'].includes(tipo))throw new Error('Tipo da instituição é obrigatório.');
   if(!registro.logradouro)throw new Error('Logradouro é obrigatório.');
@@ -747,19 +748,25 @@ async function atualizarInstituicao(instituicaoId,payload){
   let q=c.from('legalizacao_instituicoes').select('*').eq('id',instituicaoId);q=scoped(q);const {data:anterior,error:ea}=await q.maybeSingle();if(ea)throw ea;if(!anterior)throw new Error('Instituição não localizada na sua abrangência.');
   const global=master()||sec(),n=global?(payload.nte_id||anterior.nte_id):nteId();if(n==null||n==='')throw new Error('NTE obrigatório.');if(!global&&Number(n)!==Number(anterior.nte_id))throw new Error('O NTE da instituição não pode ser alterado pelo usuário territorial.');
   const tipo=upper(payload.tipo_cadastro||anterior.tipo_cadastro||'PUBLICA'),rede=tipo==='PRIVADA'?'PRIVADA':upper(payload.rede||anterior.rede||'ESTADUAL');
-  const registro={nte_id:Number(n),nome_instituicao:clean(payload.nome_instituicao),tipo_cadastro:tipo,rede,natureza:tipo==='PRIVADA'?'PRIVADA':(rede==='MUNICIPAL'?'PUBLICA_MUNICIPAL':'PUBLICA_ESTADUAL'),cod_sec:tipo==='PUBLICA'&&rede==='ESTADUAL'?(sec()?clean(payload.cod_sec):anterior.cod_sec):null,cod_inep:clean(payload.cod_inep),municipio:clean(payload.municipio),telefone:anterior.telefone,whatsapp:digits(payload.whatsapp,11),email:clean(payload.email),logradouro:clean(payload.logradouro),numero:clean(payload.numero),complemento:clean(payload.complemento),bairro:clean(payload.bairro),cep:digits(payload.cep,8),uf:'BA',porte:tipo==='PRIVADA'?null:clean(payload.porte),matriculas_referencia:tipo==='PRIVADA'?null:intOrNull(payload.matriculas_referencia),sistema_municipal_ensino:rede==='MUNICIPAL'?clean(payload.sistema_municipal_ensino):null,atualizado_por_id:currentUserId(),updated_at:new Date().toISOString(),situacao_imovel:clean(payload.situacao_imovel)||anterior.situacao_imovel||null,ano_base_matriculas:intOrNull(payload.ano_base_matriculas)||anterior.ano_base_matriculas||null};
+  const registro={nte_id:Number(n),nome_instituicao:clean(payload.nome_instituicao),tipo_cadastro:tipo,rede,natureza:tipo==='PRIVADA'?'PRIVADA':(rede==='MUNICIPAL'?'PUBLICA_MUNICIPAL':'PUBLICA_ESTADUAL'),cod_sec:tipo==='PUBLICA'&&rede==='ESTADUAL'?(sec()?clean(payload.cod_sec):anterior.cod_sec):null,cod_inep:clean(payload.cod_inep),cnpj:Object.hasOwn(payload,'cnpj')?digits(payload.cnpj,14):anterior.cnpj,municipio:clean(payload.municipio),telefone:anterior.telefone,whatsapp:digits(payload.whatsapp,11),email:clean(payload.email),logradouro:clean(payload.logradouro),numero:clean(payload.numero),complemento:clean(payload.complemento),bairro:clean(payload.bairro),cep:digits(payload.cep,8),uf:'BA',porte:tipo==='PRIVADA'?null:clean(payload.porte),matriculas_referencia:tipo==='PRIVADA'?null:intOrNull(payload.matriculas_referencia),sistema_municipal_ensino:rede==='MUNICIPAL'?clean(payload.sistema_municipal_ensino):null,atualizado_por_id:currentUserId(),updated_at:new Date().toISOString(),situacao_imovel:Object.hasOwn(payload,'situacao_imovel')?clean(payload.situacao_imovel):anterior.situacao_imovel,ano_base_matriculas:Object.hasOwn(payload,'ano_base_matriculas')?intOrNull(payload.ano_base_matriculas):anterior.ano_base_matriculas};
   const importado=anterior.legado_sigee===true||!!anterior.escola_id||upper(anterior.origem||'')!=='CADASTRO_LEGALIZACAO';
+  if(registro.cnpj&&!cnpjValido(registro.cnpj))throw new Error('CNPJ da instituição inválido.');
   if(!registro.nome_instituicao)throw new Error('Nome fantasia é obrigatório.');if(!['PUBLICA','PRIVADA'].includes(tipo))throw new Error('Tipo da instituição é obrigatório.');
-  if(!importado){if(!registro.logradouro)throw new Error('Logradouro é obrigatório.');if(registro.cep.length!==8)throw new Error('CEP inválido. Informe 8 dígitos.');if(!registro.municipio)throw new Error('Município é obrigatório.');}
+  if(!importado){if(!registro.logradouro)throw new Error('Logradouro é obrigatório.');if((registro.cep||'').length!==8)throw new Error('CEP inválido. Informe 8 dígitos.');if(!registro.municipio)throw new Error('Município é obrigatório.');}
   else if(registro.cep&&registro.cep.length!==8)throw new Error('CEP inválido. Informe 8 dígitos.');
   const municipiosNte=window.obterMunicipiosNTE?.(registro.nte_id)||[];if(registro.municipio&&municipiosNte.length&&!municipiosNte.some(x=>String(x.municipio||'').localeCompare(String(registro.municipio||''),'pt-BR',{sensitivity:'base'})===0))throw new Error('O município informado não pertence ao território do NTE do usuário.');
-  if(!telefoneValido(registro.whatsapp,true))throw new Error('WhatsApp da escola é obrigatório. Informe DDD + número.');
+  if(!telefoneValido(registro.whatsapp,!importado))throw new Error('WhatsApp da escola inválido. Informe DDD + número.');
+  if(payload.mantenedora_cnpj&&!cnpjValido(payload.mantenedora_cnpj))throw new Error('CNPJ da mantenedora inválido.');
+  if(Object.keys(payload).some(k=>k.startsWith('mantenedora_')&&clean(payload[k]))&&!clean(payload.mantenedora_razao_social))throw new Error('Informe a razão social da mantenedora antes de salvar.');
+  for(const prefixo of ['diretor','secretario']){if(payload[prefixo+'_cpf']&&!cpfValido(payload[prefixo+'_cpf']))throw new Error('CPF inválido: '+prefixo);if(payload[prefixo+'_whatsapp']&&!telefoneValido(payload[prefixo+'_whatsapp']))throw new Error('WhatsApp inválido: '+prefixo);if(Object.keys(payload).some(k=>k.startsWith(prefixo+'_')&&clean(payload[k]))&&!clean(payload[prefixo+'_nome']))throw new Error('Informe o nome: '+prefixo);}
+  if(payload.mantenedora_whatsapp&&!telefoneValido(payload.mantenedora_whatsapp))throw new Error('WhatsApp da mantenedora inválido.');
   const {data,error}=await c.from('legalizacao_instituicoes').update(registro).eq('id',anterior.id).select('*').single();if(error)throw error;
+  if(digits(data?.cnpj,14)!==digits(registro.cnpj,14))throw new Error('CNPJ institucional não confirmado no banco.');
   if(digits(data?.cod_inep,30)!==digits(registro.cod_inep,30))throw new Error('Código INEP/MEC não confirmado no banco de dados. Verifique o cadastro antes de continuar.');
   // A sincronização dos campos comuns ocorre na mesma transação no banco.
   if(anterior.escola_id) escolaCache.delete(String(anterior.escola_id));
-  if(payload.diretor_nome||payload.diretor_cpf||payload.diretor_whatsapp||payload.diretor_email||payload.secretario_nome||payload.secretario_cpf||payload.secretario_whatsapp||payload.secretario_email){for(const tipoResp of ['DIRETOR','SECRETARIO']){const pfx=tipoResp==='DIRETOR'?'diretor':'secretario',resp={tipo:tipoResp,nome:clean(payload[pfx+'_nome']),cpf:digits(payload[pfx+'_cpf'],11),telefone:null,whatsapp:digits(payload[pfx+'_whatsapp'],11),email:clean(payload[pfx+'_email'])};if(resp.cpf&&!cpfValido(resp.cpf))throw new Error(`CPF do ${tipoResp==='DIRETOR'?'diretor':'secretário'} inválido.`);if(resp.whatsapp&&!telefoneValido(resp.whatsapp))throw new Error(`WhatsApp do ${tipoResp==='DIRETOR'?'diretor':'secretário'} inválido.`);const rr=await c.from('legalizacao_responsaveis').select('id').eq('instituicao_id',anterior.id).eq('tipo',tipoResp).order('created_at',{ascending:false}).limit(1);if(rr.error)throw rr.error;if(rr.data?.[0]){const ur=await c.from('legalizacao_responsaveis').update(resp).eq('id',rr.data[0].id);if(ur.error)throw ur.error;}else if(resp.nome){const ir=await c.from('legalizacao_responsaveis').insert({instituicao_id:anterior.id,...resp});if(ir.error)throw ir.error;}}}
-  if(payload.mantenedora_razao_social||payload.mantenedora_cnpj||payload.mantenedora_representante||payload.mantenedora_whatsapp||payload.mantenedora_email||payload.mantenedora_municipio){const mt={razao_social:clean(payload.mantenedora_razao_social),cnpj:digits(payload.mantenedora_cnpj,14),representante_legal:clean(payload.mantenedora_representante),telefone:null,whatsapp:digits(payload.mantenedora_whatsapp,11),email:clean(payload.mantenedora_email),municipio:clean(payload.mantenedora_municipio),uf:'BA'};if(mt.cnpj&&!cnpjValido(mt.cnpj))throw new Error('CNPJ da mantenedora inválido.');if(mt.whatsapp&&!telefoneValido(mt.whatsapp))throw new Error('WhatsApp da mantenedora inválido.');if(mt.municipio&&municipiosNte.length&&!municipiosNte.some(x=>String(x.municipio||'').localeCompare(String(mt.municipio),'pt-BR',{sensitivity:'base'})===0))throw new Error('O município da mantenedora deve pertencer ao NTE da instituição.');const rm=await c.from('legalizacao_mantenedoras').select('id').eq('instituicao_id',anterior.id).order('created_at',{ascending:false}).limit(1);if(rm.error)throw rm.error;if(rm.data?.[0]){const ur=await c.from('legalizacao_mantenedoras').update(mt).eq('id',rm.data[0].id);if(ur.error)throw ur.error;}else if(mt.razao_social){const ir=await c.from('legalizacao_mantenedoras').insert({instituicao_id:anterior.id,...mt});if(ir.error)throw ir.error;}}
+  if(payload.diretor_nome||payload.diretor_cpf||payload.diretor_whatsapp||payload.diretor_email||payload.secretario_nome||payload.secretario_cpf||payload.secretario_whatsapp||payload.secretario_email){for(const tipoResp of ['DIRETOR','SECRETARIO']){const pfx=tipoResp==='DIRETOR'?'diretor':'secretario',resp={tipo:tipoResp,nome:clean(payload[pfx+'_nome']),cpf:digits(payload[pfx+'_cpf'],11),telefone:null,whatsapp:digits(payload[pfx+'_whatsapp'],11),email:clean(payload[pfx+'_email'])};if(resp.cpf&&!cpfValido(resp.cpf))throw new Error(`CPF do ${tipoResp==='DIRETOR'?'diretor':'secretário'} inválido.`);if(resp.whatsapp&&!telefoneValido(resp.whatsapp))throw new Error(`WhatsApp do ${tipoResp==='DIRETOR'?'diretor':'secretário'} inválido.`);const rr=await c.from('legalizacao_responsaveis').select('id').eq('instituicao_id',anterior.id).eq('ativa',true).eq('tipo',tipoResp).order('created_at',{ascending:false}).limit(1);if(rr.error)throw rr.error;if(rr.data?.[0]){const ur=await c.from('legalizacao_responsaveis').update(resp).eq('id',rr.data[0].id).select('id').single();if(ur.error)throw ur.error;}else if(resp.nome){const ir=await c.from('legalizacao_responsaveis').insert({instituicao_id:anterior.id,...resp}).select('id').single();if(ir.error)throw ir.error;}}}
+  if(payload.mantenedora_razao_social||payload.mantenedora_cnpj||payload.mantenedora_representante||payload.mantenedora_whatsapp||payload.mantenedora_email||payload.mantenedora_municipio){const mt={razao_social:clean(payload.mantenedora_razao_social),cnpj:digits(payload.mantenedora_cnpj,14),representante_legal:clean(payload.mantenedora_representante),telefone:null,whatsapp:digits(payload.mantenedora_whatsapp,11),email:clean(payload.mantenedora_email),municipio:clean(payload.mantenedora_municipio),uf:'BA'};if(mt.cnpj&&!cnpjValido(mt.cnpj))throw new Error('CNPJ da mantenedora inválido.');if(mt.whatsapp&&!telefoneValido(mt.whatsapp))throw new Error('WhatsApp da mantenedora inválido.');if(mt.municipio&&municipiosNte.length&&!municipiosNte.some(x=>String(x.municipio||'').localeCompare(String(mt.municipio),'pt-BR',{sensitivity:'base'})===0))throw new Error('O município da mantenedora deve pertencer ao NTE da instituição.');const rm=await c.from('legalizacao_mantenedoras').select('id').eq('instituicao_id',anterior.id).eq('ativa',true).order('created_at',{ascending:false}).limit(1);if(rm.error)throw rm.error;if(rm.data?.[0]){const ur=await c.from('legalizacao_mantenedoras').update(mt).eq('id',rm.data[0].id).select('id,cnpj').single();if(ur.error)throw ur.error;}else if(mt.razao_social){const ir=await c.from('legalizacao_mantenedoras').insert({instituicao_id:anterior.id,...mt}).select('id,cnpj').single();if(ir.error)throw ir.error;}}
 
   const mudouNte=Number(anterior.nte_id)!==Number(registro.nte_id);if(mudouNte){for(const tabela of ['legalizacao_processos','legalizacao_fiscalizacoes','legalizacao_inspecoes','legalizacao_averiguacoes']){try{const r=await c.from(tabela).update({nte_id:registro.nte_id}).eq('instituicao_id',anterior.id);if(r.error&&!/relation|column|schema cache|does not exist/i.test(String(r.error.message||'')))throw r.error;}catch(e){console.warn('[Legalização] sincronismo territorial complementar falhou em',tabela,e?.message||e);}}}
   const campos=Object.keys(registro).filter(k=>!['atualizado_por_id','updated_at'].includes(k)&&String(anterior[k]??'')!==String(registro[k]??''));try{const u=user();await c.from('logs_sigee').insert({usuario_id:currentUserId(),nome:u?.nome||null,email:u?.email||null,acao:'Cadastro institucional atualizado.',created_at:new Date().toISOString(),nte:String(registro.nte_id),perfil:u?.perfil||null,detalhes:`Instituição ${anterior.id} · ${registro.nome_instituicao} · Campos alterados: ${campos.join(', ')||'nenhum'}${mudouNte?` · Transferência territorial: NTE-${anterior.nte_id} → NTE-${registro.nte_id}`:''}`,modulo:'legalizacao',etapa:'CADASTRO',sessao_id:window.SIGEE_SESSAO_ID||null});}catch(e){console.warn('[Legalização] Cadastro salvo, mas o log complementar falhou:',e);}resumoCache=null;const escolaFinal=Number(data.escola_id||anterior.escola_id)||null;return escolaFinal?escolaParaInstituicao(await obterEscolaMestre(escolaFinal),data):data;
@@ -1212,152 +1219,21 @@ async function listarProcedimentosAguardandoPublicacao(){
   const im=new Map(inst.map(x=>[String(x.id),x]));return lista.filter(x=>im.has(String(x.instituicao_id))).map(x=>({...x,instituicao:im.get(String(x.instituicao_id))}));
 }
 
-async function listarBaseIdentificacaoDoe(){
-  assertAccess();if(!podeGerirDoe())throw new Error('A identificação automática do Diário Oficial é autorizada apenas para os perfis Master e SEC.');
-  const c=client();if(!c)throw new Error('Cliente Supabase indisponível.');
-  const carregar=async(tabela,campos,filtroNovas=false)=>{const out=[];for(let ini=0;ini<10000;ini+=1000){let q=c.from(tabela).select(campos).order('nome_instituicao',{ascending:true}).range(ini,ini+999);if(filtroNovas)q=q.is('escola_id',null);if(!podeGerirDoe())q=scoped(q);const {data,error}=await q;if(error)throw error;out.push(...(data||[]));if((data||[]).length<1000)break;}return out;};
-  const [catalogo,novas]=await Promise.all([
-    carregar('legalizacao_catalogo_v','prontuario_id,escola_id,nte_id,nome_instituicao,cod_inep,cod_sec,cnpj,municipio,tipo_cadastro,rede'),
-    carregar('legalizacao_instituicoes','id,escola_id,nte_id,nome_instituicao,cod_inep,cod_sec,cnpj,municipio,tipo_cadastro,rede',true)
-  ]);
-  const mapa=new Map();
-  const add=x=>{const iid=Number(x.id||x.prontuario_id)||null,eid=Number(x.escola_id)||null,k=iid?`I:${iid}`:(eid?`E:${eid}`:`N:${upper(x.nome_instituicao)}:${upper(x.municipio)}`);if(!mapa.has(k))mapa.set(k,{...x,id:iid,prontuario_id:iid,escola_id:eid,mantenedora_cnpjs:[]});};
-  catalogo.forEach(add);novas.forEach(add);
-  const vinculados=[...mapa.values()].filter(x=>Number(x.escola_id)),escolaIds=[...new Set(vinculados.map(x=>Number(x.escola_id)).filter(Boolean))],mestres=new Map();
-  for(let i=0;i<escolaIds.length;i+=300){const {data,error}=await c.from('escolas_sigee').select('id,nome_escola,nome,cod_mec,municipio,nte_id').in('id',escolaIds.slice(i,i+300));if(error)throw error;for(const e of data||[])mestres.set(Number(e.id),e);}
-  for(const x of vinculados){const e=mestres.get(Number(x.escola_id));if(!e)continue;x.nome_instituicao=e.nome_escola||e.nome||x.nome_instituicao;x.cod_inep=x.cod_inep||clean(e.cod_mec);x.municipio=clean(e.municipio)||x.municipio;x.nte_id=e.nte_id??x.nte_id;x._identidade_canonica='CADASTRO_MESTRE';}
-  const porInstituicao=new Map([...mapa.values()].filter(x=>Number(x.prontuario_id)).map(x=>[Number(x.prontuario_id),x])),ids=[...porInstituicao.keys()];
-  for(let i=0;i<ids.length;i+=300){const {data,error}=await c.from('legalizacao_mantenedoras').select('instituicao_id,cnpj,razao_social').in('instituicao_id',ids.slice(i,i+300));if(error)throw error;for(const m of data||[]){const alvo=porInstituicao.get(Number(m.instituicao_id));if(alvo&&digits(m.cnpj,14))alvo.mantenedora_cnpjs.push(digits(m.cnpj,14));}}
-  return [...mapa.values()];
-}
-function diagnosticoServiceDoe303(etapa,valor,extra={}){try{const texto=String(valor?.detalhe||'');const alvo=String(valor?.numero_publicacao||valor?.numero_ato||'').replace(/\s/g,'').startsWith('303')||/\b303\s*\/\s*2026\b/i.test(texto);if(!alvo)return;const rec={etapa,tamanho:texto.length,temArt4:/Art\.?\s*4[º°o]?/i.test(texto),temContinuacao26:/Resolu[cç][aã]o\s+CEE\s+(?:n[º°o]?\.?\s*)?0?26\s*\/\s*2016/i.test(texto),final:texto.slice(-700),...extra};window.SIGEE_DOE_DIAGNOSTICO_303=window.SIGEE_DOE_DIAGNOSTICO_303||[];window.SIGEE_DOE_DIAGNOSTICO_303.push(rec);console.group(`[SIGEE DOE RC19 SERVICE] 303/2026 · ${etapa}`);console.table({tamanho:rec.tamanho,temArt4:rec.temArt4,temContinuacao26:rec.temContinuacao26});console.log(rec.final);console.log(rec);console.groupEnd();}catch(e){console.warn('[SIGEE DOE RC19 SERVICE] falha no diagnóstico',e);}}
-async function importarAtosLote(rows=[]){
-  assertAccess();if(!podeGerirDoe())throw new Error('A importação de atos é autorizada apenas para os perfis Master e SEC.');
-  if(!Array.isArray(rows)||!rows.length)return[];for(const r of rows)diagnosticoServiceDoe303('04B_ENTRADA_SERVICE',r,{status:r.status_match});
-  if(rows.length>200)throw new Error('Cada lote pode conter no máximo 200 registros.');
-  const c=client();
-  // Não reusar IDs do histórico. O gatilho serializa reimportações concorrentes.
-  const gravados=[];
-  for(const row of rows){
-    const {data,error}=await c.from('legalizacao_atos_importacao').insert(row)
-      .select('id,status_match,escola_id,instituicao_id').maybeSingle();
-    if(error)throw error;
-    if(data)gravados.push(data);
-    else gravados.push({status_match:'PRESERVADO'});
-  }
-  atosControleCache=null;resumoCache=null;return gravados;
-}
-function ehReferenciaNormativaImportada(r){
-  const especie=upper(r?.ato),n=normalizarChaveDoe([r?.detalhe,r?.tipo_ato].filter(Boolean).join(' '));
-  if(!['RESOLUCAO','PARECER'].includes(especie))return false;
-  const comando=/\b(RESOLVE|DEFERIR|INDEFERIR|CREDENCIAR|RECREDENCIAR|AUTORIZAR|RENOVAR|DESCREDENCIAR|HOMOLOGAR|APROVAR)\b/.test(n);
-  if(comando)return false;
-  // Fragmentos como “Resolução CEE nº 26/2016, solicitando credenciamento...”
-  // são referências/fundamentação do processo, não uma concessão à instituição.
-  return /\b(SOLICITANDO|NOS TERMOS|CONFORME|COM BASE|ATRIBUICOES|DISPOSTO|REFERIDA|REGIDA)\b/.test(n);
-}
-async function listarAtosImportados(status=''){
-  assertAccess();if(!podeGerirDoe())throw new Error('A conferência de importações é autorizada apenas para os perfis Master e SEC.');
-  // RC57 — abrir a fila do DOE não executa saneamento específico de instituição/ato.
-  // A tela de consulta deve refletir o banco, não modificá-lo silenciosamente.
-  const c=client(),campos='id,lote_id,arquivo_origem,linha_origem,nte_numero,municipio,escola_nome,ato,tipo_ato,numero_publicacao,data_publicacao,numero_processo,vigencia_inicio,vigencia_fim,vigencia_origem,status_match,escola_id,instituicao_id,cnpj_extraido,detalhe,endereco_extraido,created_at,confirmado_em,confirmado_por_id',st=upper(status);
-  const pagina=500,maxPaginas=12,acumulado=[];let offset=0;
-  for(let p=0;p<maxPaginas;p++){
-    let q=c.from('legalizacao_atos_importacao').select(campos).order('id',{ascending:false});
-    if(st==='ATIVAS')q=q.in('status_match',['IDENTIFICADO','PENDENTE_CONFERENCIA','AMBIGUO']);else if(st)q=q.eq('status_match',st);
-    const {data,error}=await q.range(offset,offset+pagina-1);if(error)throw error;const lote=data||[];if(!lote.length)break;acumulado.push(...lote);
-    if(lote.length<pagina)break;offset+=pagina;
-  }
-  return st?acumulado:acumulado.filter(x=>!['REJEITADO','DUPLICADO'].includes(upper(x.status_match)));
-}
-async function obterAtoImportado(importacaoId){assertAccess();if(!podeGerirDoe())throw new Error('A conferência de importações é autorizada apenas para os perfis Master e SEC.');const id=Number(importacaoId);if(!id)throw new Error('Publicação inválida.');const c=client(),{data,error}=await c.from('legalizacao_atos_importacao').select('*').eq('id',id).maybeSingle();if(error)throw error;if(!data)throw new Error('Publicação importada não encontrada.');diagnosticoServiceDoe303('06B_OBTER_ATO_IMPORTADO',data,{id:data.id,status:data.status_match});return data;}
 
-async function consolidarPassivoHistoricoDoe(){
-  assertAccess();if(!podeGerirDoe())throw new Error('Sem permissão.');
-  const lista=await listarAtosImportados();
-  return {analisados:lista.length,consolidados:0,modo:'SOMENTE_LEITURA'};
-}
-async function resumoImportacaoAtos(){assertAccess();if(!podeGerirDoe())return null;const c=client(),contar=async status=>{let q=c.from('legalizacao_atos_importacao').select('id',{count:'exact',head:true});if(status)q=q.eq('status_match',status);const {count,error}=await q;if(error)throw error;return Number(count||0);};const [total,identificados,pendentes,ambiguos,confirmados,duplicados,rejeitados]=await Promise.all([contar(),contar('IDENTIFICADO'),contar('PENDENTE_CONFERENCIA'),contar('AMBIGUO'),contar('CONFIRMADO'),contar('DUPLICADO'),contar('REJEITADO')]);return{total,identificados,pendentes,ambiguos,confirmados,duplicados,rejeitados};}
-function limparAjustesAtoImportado(ajustes={}){const permitidos=['ato','tipo_ato','numero_publicacao','numero_processo','data_publicacao','vigencia_inicio','vigencia_fim','escola_nome'];const out={};for(const k of permitidos){if(!Object.prototype.hasOwnProperty.call(ajustes,k))continue;out[k]=clean(ajustes[k]);}return out;}
-function normalizarChaveDoe(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();}
-async function validarDocumentoDoe(r,inst){
-  if(!inst?.id)throw new Error('Vincule uma instituição antes de confirmar o ato.');
-  if(/\[BLOQUEIO RC74\]|Conferir grafias municipais divergentes/.test(r.detalhe))throw new Error('Divergência documental. Encaminhe para revisão antes de confirmar.');
-  if(normalizarChaveDoe(r.escola_nome)!==normalizarChaveDoe(inst.nome_instituicao)||
-    (r.municipio&&normalizarChaveDoe(r.municipio)!==normalizarChaveDoe(inst.municipio))||
-    (r.nte_numero&&inst.nte_id&&Number(r.nte_numero)!==Number(inst.nte_id)))
-    throw new Error('Instituição, município ou NTE divergente da publicação.');
-  if(r.cnpj_extraido&&digits(r.cnpj_extraido)!==digits(inst.cnpj)){
-    const {data,error}=await client().from('legalizacao_mantenedoras').select('cnpj').eq('instituicao_id',inst.id);
-    if(error)throw error;
-    if(!(data||[]).some(m=>digits(m.cnpj)===digits(r.cnpj_extraido)))throw new Error('CNPJ sem correspondência na instituição ou mantenedora.');
-  }
-  if(/EXTINCAO/.test(r.tipo_ato)&&r.vigencia_fim)throw new Error('Extinção não admite vencimento.');
-}
-async function localizarInstituicoesParaVinculoAto(filtros={}){
-  assertAccess();if(!podeGerirDoe())throw new Error('A localização de instituições para atos do DOE é autorizada apenas para os perfis Master e SEC.');
-  const tipo=upper(filtros.tipo||'NOME'),valor=clean(filtros.valor),municipio=normalizarChaveDoe(filtros.municipio||'');if(!valor)throw new Error('Informe um valor para pesquisa.');
-  const alvo=tipo==='CNPJ'?digits(valor,14):(tipo==='INEP'||tipo==='SEC'?digits(valor,30):normalizarChaveDoe(valor));
-  const base=tipo==='NOME'?await listarBaseIdentificacaoDoe():[],out=[],seen=new Set(),c=client();
-  const add=x=>{const iid=Number(x.prontuario_id||x.instituicao_id||((x._origem_vinculo||x.origem)==='CADASTRO_MESTRE'?null:x.id))||null,eid=Number(x.escola_id||((x._origem_vinculo||x.origem)==='CADASTRO_MESTRE'?x.id:null))||null,inep=digits(x.cod_inep||x.cod_mec,30),sec=digits(x.cod_sec,30),cnpj=digits(x.cnpj,14),k=inep?`MEC:${inep}`:(sec?`SEC:${sec}`:(cnpj?`CNPJ:${cnpj}`:(eid?`E:${eid}`:(iid?`I:${iid}`:null))));if(!k||seen.has(k))return;seen.add(k);out.push({instituicao_id:iid,prontuario_id:iid,escola_id:eid,nome_instituicao:x.nome_instituicao||x.nome_escola||x.nome||null,municipio:x.municipio||null,nte_id:x.nte_id||null,cod_inep:x.cod_inep||x.cod_mec||null,cod_sec:x.cod_sec||null,cnpj:x.cnpj||null,cnpj_mantenedora:(x.mantenedora_cnpjs||[])[0]||x.cnpj_mantenedora||null,origem:x.origem||x._origem_vinculo||null});};
-  // DOE precisa localizar também instituições extintas, paralisadas e ainda sem prontuário de Legalização.
-  // Por isso os identificadores oficiais consultam primeiro as tabelas cadastrais diretamente, sem filtro de situação.
-  if(tipo==='INEP'){
-    // Prioriza o cadastro regulatório atual, inclusive quando o nome no DOE é histórico.
-    for(const v of [valor,alvo].filter((x,i,a)=>x&&a.indexOf(x)===i)){
-      const {data,error}=await c.from('legalizacao_instituicoes').select('id,escola_id,nte_id,nome_instituicao,cod_inep,cod_sec,cnpj,municipio').eq('cod_inep',v).limit(30);
-      if(error)throw error;
-      for(const x of data||[])if(!municipio||normalizarChaveDoe(x.municipio)===municipio)add(x);
-    }
-    const variantes=[valor,alvo].filter((v,i,a)=>v&&a.indexOf(v)===i);
-    for(const v of variantes){const {data,error}=await c.from('escolas_sigee').select('id,nome_escola,nome,municipio,nte_id,cod_mec').eq('cod_mec',v).limit(30);if(error)throw error;for(const e of data||[]){if(!municipio||normalizarChaveDoe(e.municipio)===municipio)add({...e,escola_id:e.id,origem:'CADASTRO_MESTRE'});}}
-    if(!out.length){for(let ini=0;ini<10000&&out.length<30;ini+=1000){const {data,error}=await c.from('escolas_sigee').select('id,nome_escola,nome,municipio,nte_id,cod_mec').order('id',{ascending:true}).range(ini,ini+999);if(error)throw error;for(const e of data||[]){if(digits(e.cod_mec,30)===alvo&&(!municipio||normalizarChaveDoe(e.municipio)===municipio))add({...e,escola_id:e.id,origem:'CADASTRO_MESTRE'});}if((data||[]).length<1000)break;}}
-  }else if(tipo==='CNPJ'&&alvo.length===14){
-    const {data:di,error:ei}=await c.from('legalizacao_instituicoes').select('id,escola_id,nte_id,nome_instituicao,cod_inep,cod_sec,cnpj,municipio').limit(5000);if(ei)throw ei;for(const x of di||[]){if(digits(x.cnpj,14)===alvo&&(!municipio||normalizarChaveDoe(x.municipio)===municipio))add(x);}
-    const {data:dm,error:em}=await c.from('legalizacao_mantenedoras').select('instituicao_id,cnpj').limit(5000);if(em)throw em;const ids=[...new Set((dm||[]).filter(x=>digits(x.cnpj,14)===alvo).map(x=>Number(x.instituicao_id)).filter(Boolean))];if(ids.length){const {data:ii,error:ie}=await c.from('legalizacao_instituicoes').select('id,escola_id,nte_id,nome_instituicao,cod_inep,cod_sec,cnpj,municipio').in('id',ids);if(ie)throw ie;for(const x of ii||[]){if(!municipio||normalizarChaveDoe(x.municipio)===municipio)add({...x,cnpj_mantenedora:valor});}}
-  }else if(tipo==='SEC'){
-    const {data,error}=await c.from('legalizacao_instituicoes').select('id,escola_id,nte_id,nome_instituicao,cod_inep,cod_sec,cnpj,municipio').limit(5000);if(error)throw error;for(const x of data||[]){if(digits(x.cod_sec,30)===alvo&&(!municipio||normalizarChaveDoe(x.municipio)===municipio))add(x);}
-  }
-  for(const x of base||[]){
-    if(municipio&&normalizarChaveDoe(x.municipio)!==municipio)continue;
-    let ok=false;
-    if(tipo==='CNPJ'){const cs=[digits(x.cnpj,14),...(x.mantenedora_cnpjs||[]).map(v=>digits(v,14))].filter(Boolean);ok=cs.includes(alvo);}
-    else if(tipo==='INEP')ok=digits(x.cod_inep||x.cod_mec,30)===alvo;
-    else if(tipo==='SEC')ok=digits(x.cod_sec,30)===alvo;
-    else{const nome=normalizarChaveDoe(x.nome_instituicao||x.nome_escola||x.nome);ok=nome===alvo||nome.includes(alvo)||alvo.includes(nome);}
-    if(ok)add(x);if(out.length>=30)break;
-  }
-  // Fallback no cadastro mestre quando o prontuário ainda não foi habilitado.
-  // Para MEC/INEP a comparação é feita após normalização para dígitos. Isso cobre
-  // códigos armazenados como texto/número, com zeros à esquerda ou formatação legada.
-  if(!out.length&&(tipo==='INEP'||tipo==='NOME')){
-    if(tipo==='INEP'){
-      for(let ini=0;ini<10000&&out.length<30;ini+=1000){
-        const {data,error}=await c.from('escolas_sigee').select('id,nome_escola,nome,municipio,nte_id,cod_mec').order('id',{ascending:true}).range(ini,ini+999);if(error)throw error;
-        for(const e of data||[]){if(digits(e.cod_mec,30)!==alvo)continue;if(municipio&&normalizarChaveDoe(e.municipio)!==municipio)continue;add({escola_id:e.id,nome_instituicao:e.nome_escola||e.nome,municipio:e.municipio,nte_id:e.nte_id,cod_inep:e.cod_mec,origem:'CADASTRO_MESTRE'});if(out.length>=30)break;}
-        if((data||[]).length<1000)break;
-      }
-    }else{
-      const nomeBusca=String(valor).trim().replace(/[%_,()]/g,' ').replace(/\s+/g,' ').trim();
-      let q=c.from('escolas_sigee').select('id,nome_escola,nome,municipio,nte_id,cod_mec').or(`nome_escola.ilike.%${nomeBusca}%,nome.ilike.%${nomeBusca}%`).limit(50);
-      const {data,error}=await q;if(error)throw error;
-      for(const e of data||[]){if(municipio&&normalizarChaveDoe(e.municipio)!==municipio)continue;add({escola_id:e.id,nome_instituicao:e.nome_escola||e.nome,municipio:e.municipio,nte_id:e.nte_id,cod_inep:e.cod_mec,origem:'CADASTRO_MESTRE'});}
-    }
-  }
-  return out;
-}
-async function vincularAtoImportado(importacaoId,referencia={}){
-  assertAccess();if(!podeGerirDoe())throw new Error('A vinculação de instituições a atos do DOE é autorizada apenas para os perfis Master e SEC.');
-  const id=Number(importacaoId);if(!id)throw new Error('Publicação inválida.');const c=client();
-  const {data:r,error:er}=await c.from('legalizacao_atos_importacao').select('*').eq('id',id).single();if(er)throw er;if(r.confirmado_em||['CONFIRMADO','REJEITADO','DUPLICADO'].includes(upper(r.status_match)))throw new Error('Este ato já está encerrado e não pode ter o vínculo alterado.');
-  let inst=null;const iid=Number(referencia.instituicao_id)||null,eid=Number(referencia.escola_id)||null;
-  if(iid)inst=await oneScoped('legalizacao_instituicoes',iid,{globalDoe:true});else if(eid)inst=await habilitarProntuario(eid,{globalDoe:true});else throw new Error('Selecione uma instituição válida.');
-  await validarDocumentoDoe(r,inst);
-  const escolaLegada=Number(inst.escola_id||eid)||null;
-  const {error}=await c.from('legalizacao_atos_importacao').update({instituicao_id:inst.id,escola_id:escolaLegada,status_match:upper(r.status_match)==='AMBIGUO'?'PENDENTE_CONFERENCIA':r.status_match}).eq('id',id);if(error)throw error;
-  return{instituicao_id:inst.id,prontuario_id:inst.id,escola_id:escolaLegada,nome_instituicao:inst.nome_instituicao||null,municipio:inst.municipio||null,nte_id:inst.nte_id||null,cod_inep:inst.cod_inep||null,cod_sec:inst.cod_sec||null,cnpj:inst.cnpj||null};
-}
-async function rejeitarAtoImportado(importacaoId,motivo){assertAccess();if(!podeGerirDoe())throw new Error('A rejeição de atos é autorizada apenas para os perfis Master e SEC.');const id=Number(importacaoId),just=clean(motivo);if(!id)throw new Error('Publicação inválida.');if(!just||just.length<5)throw new Error('Informe o motivo da rejeição.');const c=client(),{data:r,error:er}=await c.from('legalizacao_atos_importacao').select('*').eq('id',id).single();if(er)throw er;const st=upper(r.status_match);if(st==='CONFIRMADO')throw new Error('Uma publicação já confirmada não pode ser rejeitada.');if(st==='REJEITADO')return r;const now=new Date().toISOString(),uid=currentUserId(),auditoria=`\n\n[REJEIÇÃO DOE] ${now} · usuário ${uid??'não identificado'} · motivo: ${just}`;const {data,error}=await c.from('legalizacao_atos_importacao').update({status_match:'REJEITADO',detalhe:`${r.detalhe||''}${auditoria}`.trim()}).eq('id',id).select('*').single();if(error)throw error;return data;}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function anoIso(v){const m=String(v||'').match(/^(20\d{2})-/);return m?Number(m[1]):null;}
 function normalizarOfertaAto(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replaceAll('_',' ');}
 function decisaoNegativaAtoImportado(r){
@@ -1633,5 +1509,6 @@ async function integrarAtosIdentificados(){
   throw new Error('Confirme individualmente cada publicação na conferência do DOE.');
 }
 async function listarAtosInstituicao(instituicaoId){assertAccess();const inst=await oneScoped('legalizacao_instituicoes',instituicaoId),c=client();const {data,error}=await c.from('legalizacao_atos_legais').select('id,ato,tipo_ato,numero_ato,data_publicacao,numero_processo,vigencia_inicio,vigencia_fim,vigencia_origem,detalhe,fonte,situacao_registro,created_at').eq('instituicao_id',inst.id).order('data_publicacao',{ascending:false}).limit(300);if(error)throw error;return data||[];}
+const {listarBaseIdentificacaoDoe,diagnosticoServiceDoe303,importarAtosLote,ehReferenciaNormativaImportada,listarAtosImportados,obterAtoImportado,consolidarPassivoHistoricoDoe,resumoImportacaoAtos,limparAjustesAtoImportado,normalizarChaveDoe,validarDocumentoDoe,localizarInstituicoesParaVinculoAto,vincularAtoImportado,rejeitarAtoImportado}=window.SIGEE_DOE_PERSISTENCIA_FACTORY({assertAccess,invalidarCaches:()=>{atosControleCache=null;resumoCache=null;},clean,client,currentUserId,digits,habilitarProntuario,oneScoped,podeGerirDoe,scoped,sec,upper});
 window.SIGEE_LEGALIZACAO_SERVICE=Object.freeze({listarInstituicoes,consultarInstituicoes,diagnosticarIdentidadeInstituicao,buscarInstituicoesAlteracao,contarInstituicoes,resumo,listarBasePendenciasRegulatorias,listarNtes,listarInspecoesGerais,listarInspecoesRegulatorias,listarAcompanhamentosIrregularidade,obterAcompanhamentoIrregularidade,listarProcedimentosRegularizacaoIrregularidade,sugerirProcedimentosRegularizacaoIrregularidade,criarProcedimentoRegularizacaoIrregularidade,podeConcluirRegularizacaoIrregularidade,garantirChecklistIrregularidade,atualizarChecklistIrregularidade,registrarSeiRegularizacaoIrregularidade,iniciarAcompanhamentoIrregularidade,registrarAcaoIrregularidade,registrarRegularizacaoIrregularidade,listarEnquadramentos,iniciarEnquadramento,listarHistoricoRegulatorio,listarProcessosRegulatorios,cancelarCredenciamento,listarAlteracoesCadastrais,obterDadosAtuaisAlteracao,iniciarAlteracaoCadastral,registrarProcessoSeiAlteracao,listarDescredenciamentosRegulatorios,listarOfertasAtivasDescredenciamento,garantirChecklistDescredenciamento,encaminharDescredenciamentoParaExtintas,listarOfertasRegulatorias,listarProcessosOfertaRegulatorios,listarCatalogoOfertas,listarCatalogoCursosTecnicos,salvarOfertaInstituicao,reconciliarEfeitosAtosConfirmados,iniciarProcedimentoOferta,adicionarOfertasCredenciamento,atualizarRequisitoOferta,listarCarimbosRegulatorios,listarAtosHistoricosControle,buscarUnidadesEnsinoPublicas,criarInstituicao,atualizarInstituicao,excluirInstituicao,confirmarCadastroMigrado,habilitarProntuario,obterProntuario,obterProntuarioPorEscola,iniciarCredenciamento,atualizarPrazoDocumental,iniciarDescredenciamento,registrarProcessoSeiCredenciamento,registrarProcessoSeiOferta,atualizarChecklist,emitirDiligencia,retomarAnalise,prepararInspecao,agendarInspecao,reagendarInspecao,corrigirDataInspecaoRealizada,excluirInspecao,atualizarItemInspecao,registrarRealizacaoInspecao,concluirInspecao,concluirAnaliseFinal,registrarPublicacao,concluirCredenciamento,listarProcedimentosAguardandoPublicacao,listarBaseIdentificacaoDoe,importarAtosLote,listarAtosImportados,obterAtoImportado,resumoImportacaoAtos,consolidarPassivoHistoricoDoe,localizarInstituicoesParaVinculoAto,vincularAtoImportado,rejeitarAtoImportado,confirmarAtoImportado,integrarAtosIdentificados,listarAtosInstituicao,ehMaster:master,nteId});
 })(window);
